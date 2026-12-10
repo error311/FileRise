@@ -118,7 +118,7 @@ final class ProDiskUsageApiService
 
         $folder = (string)$body['folder'];
         $folder = $folder === '' ? 'root' : trim($folder, "/\\ ");
-        if (strtolower($folder) === 'root') {
+        if ($folder === 'root') {
             return self::response(400, [
                 'ok' => false,
                 'error' => 'Cannot deep delete root folder.',

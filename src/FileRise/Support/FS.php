@@ -104,7 +104,7 @@ final class FS
         }
 
         $prefix = str_replace('\\', '/', trim((string)$parentRel));
-        if ($prefix === '' || strtolower($prefix) === 'root') {
+        if ($prefix === '' || $prefix === 'root') {
             $path = $name;
         } else {
             $prefix = trim($prefix, '/');

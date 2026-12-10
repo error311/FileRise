@@ -1,5 +1,26 @@
 # Changelog
 
+## Changes 12/10/2026 (v3.49.0)
+
+`release(v3.49.0): harden authorization and request validation`
+
+**Security**
+
+- Hardened authorization and request validation across archive, folder-path, public-sharing, WebDAV and administrative storage workflows.
+- Improved consistency between supported UI actions, API endpoints and background workers.
+
+**Documentation**
+
+- Clarified current ACL, storage-root, WebDAV lock, share-password and administrative storage request requirements.
+
+**Upgrade notes**
+
+- No account, ACL, archive, file, metadata, storage, Docker volume, configuration or WebDAV lock-database migration is required.
+- Existing supported UI, sharing and WebDAV workflows retain their normal behavior.
+- API and automation clients must follow the documented request methods, CSRF requirements, ACL capabilities and exact path identifiers.
+
+---
+
 ## Changes 11/25/2026 (v3.48.0)
 
 `release(v3.48.0): improve sharing, folder transfers and metadata consistency`

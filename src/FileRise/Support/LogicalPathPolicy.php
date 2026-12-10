@@ -11,7 +11,7 @@ final class LogicalPathPolicy
     public static function isSafeFolder(string $folder): bool
     {
         $folder = trim($folder);
-        if ($folder === '' || strcasecmp($folder, 'root') === 0) {
+        if ($folder === '' || $folder === 'root') {
             return true;
         }
 

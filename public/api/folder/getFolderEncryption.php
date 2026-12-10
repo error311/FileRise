@@ -29,7 +29,7 @@ if ($username === '') {
 
 $folder = isset($_GET['folder']) ? (string)$_GET['folder'] : 'root';
 $folder = str_replace('\\', '/', trim($folder));
-$folder = ($folder === '' || strcasecmp($folder, 'root') === 0) ? 'root' : trim($folder, '/');
+$folder = ($folder === '' || $folder === 'root') ? 'root' : trim($folder, '/');
 
 $caps = \FileRise\Http\Controllers\FolderController::capabilities($folder, $username);
 $enc  = (is_array($caps) && isset($caps['encryption']) && is_array($caps['encryption'])) ? $caps['encryption'] : [];

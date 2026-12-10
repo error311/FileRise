@@ -53,7 +53,7 @@ $checkCancelled = static function () use (&$job, $reload): bool {
 
 $toFolder = static function ($value): string {
     $folder = trim((string)$value);
-    if ($folder === '' || strcasecmp($folder, 'root') === 0) {
+    if ($folder === '' || $folder === 'root') {
         return 'root';
     }
     return trim(str_replace('\\', '/', $folder), '/');
@@ -79,7 +79,7 @@ $sourceFileSize = static function (string $sourceId, string $sourceFolder, strin
         $root = class_exists(SourceContext::class) ? SourceContext::uploadRoot() : (string)UPLOAD_DIR;
         $base = rtrim((string)$root, '/\\');
         $folder = trim((string)$sourceFolder);
-        $folder = ($folder === '' || strcasecmp($folder, 'root') === 0) ? '' : trim($folder, '/\\');
+        $folder = ($folder === '' || $folder === 'root') ? '' : trim($folder, '/\\');
         $path = $base;
         if ($folder !== '') {
             $path .= DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $folder);
@@ -140,7 +140,7 @@ $ownsFolderOrAncestor = static function (string $folder, string $username, array
         return true;
     }
     $f = ACL::normalizeFolder($folder);
-    while ($f !== '' && strcasecmp($f, 'root') !== 0) {
+    while ($f !== '' && $f !== 'root') {
         if (ACL::isOwner($username, $perms, $f)) {
             return true;
         }

@@ -3,22 +3,17 @@
  * scan_uploads.php
  * Rebuild/repair per-folder metadata used by FileRise models.
  * - Uses UPLOAD_DIR / META_DIR / DATE_TIME_FORMAT from config.php
- * - Per-folder metadata naming matches FileModel/FolderModel:
- *     "root" -> root_metadata.json
- *     "<sub/dir>" -> str_replace(['/', '\\', ' '], '-', '<sub/dir>') . '_metadata.json'
+ * - Per-folder metadata naming uses the same collision-safe helper as FileModel/FolderModel.
  */
 
 require_once __DIR__ . '/../config/config.php';
+require_once PROJECT_ROOT . '/src/FileRise/Support/MetadataPath.php';
 
 // ---------- helpers that mirror model behavior ----------
 
 /** Compute the metadata JSON path for a folder key (e.g., "root", "invoices/2025"). */
 function folder_metadata_path(string $folderKey): string {
-    if (strtolower(trim($folderKey)) === 'root' || trim($folderKey) === '') {
-        return rtrim(META_DIR, '/\\') . '/root_metadata.json';
-    }
-    $safe = str_replace(['/', '\\', ' '], '-', trim($folderKey));
-    return rtrim(META_DIR, '/\\') . '/' . $safe . '_metadata.json';
+    return \FileRise\Support\MetadataPath::path((string)META_DIR, $folderKey);
 }
 
 /** Turn an absolute path under UPLOAD_DIR into a folder key (“root” or relative with slashes). */

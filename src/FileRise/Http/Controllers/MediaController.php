@@ -65,7 +65,7 @@ class MediaController
     private function normalizeFolder($f): string
     {
         $f = trim((string)$f);
-        return ($f === '' || strtolower($f) === 'root') ? 'root' : $f;
+        return ($f === '' || $f === 'root') ? 'root' : $f;
     }
     private function validFile($f): bool
     {

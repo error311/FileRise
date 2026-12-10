@@ -6,6 +6,7 @@ FileRise lets you share files or folders using public links.
 
 - Create a share link from the file or folder actions menu.
 - Share links can be set to expire and can require a password.
+- A non-empty share password enables password protection; an empty password creates a passwordless link.
 - Anyone with the link can access it, so treat links as public.
 - To revoke access, delete the share link or remove the share entry.
 

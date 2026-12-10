@@ -54,7 +54,7 @@ class MediaModel
     /** Save/merge a single file progress record. */
     public static function saveProgress(string $username, string $folder, string $file, float $seconds, ?float $duration, ?bool $completed): array
     {
-        $folderKey = ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder;
+        $folderKey = ($folder === '' || $folder === 'root') ? 'root' : $folder;
         $nowIso    = date('c');
 
         $state = self::loadState($username);
@@ -93,7 +93,7 @@ class MediaModel
     /** Get a single file progress record. */
     public static function getProgress(string $username, string $folder, string $file): array
     {
-        $folderKey = ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder;
+        $folderKey = ($folder === '' || $folder === 'root') ? 'root' : $folder;
         $state = self::loadState($username);
         $row   = $state['items'][$folderKey][$file] ?? null;
         return is_array($row) ? $row : ["seconds" => 0,"duration" => 0,"completed" => false,"updatedAt" => null];
@@ -102,7 +102,7 @@ class MediaModel
     /** Folder map: filename => {seconds,duration,completed,updatedAt} */
     public static function getFolderMap(string $username, string $folder): array
     {
-        $folderKey = ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder;
+        $folderKey = ($folder === '' || $folder === 'root') ? 'root' : $folder;
         $state = self::loadState($username);
         $items = $state['items'][$folderKey] ?? [];
         return is_array($items) ? $items : [];
@@ -111,7 +111,7 @@ class MediaModel
     /** Clear one file’s progress (e.g., “mark unviewed”). */
     public static function clearProgress(string $username, string $folder, string $file): bool
     {
-        $folderKey = ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder;
+        $folderKey = ($folder === '' || $folder === 'root') ? 'root' : $folder;
         $state = self::loadState($username);
         if (isset($state['items'][$folderKey][$file])) {
             unset($state['items'][$folderKey][$file]);

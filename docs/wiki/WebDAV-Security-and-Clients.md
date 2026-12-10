@@ -21,6 +21,8 @@ WebDAV uses the same folder ACLs as the FileRise interface. A `PUT` to an existi
 
 Creating a new file through WebDAV requires Upload. Replacing an existing filename through the regular upload workflow remains subject to that workflow's separate collision-ownership protection.
 
+WebDAV locks affect write availability and therefore require write authority, not View alone. `LOCK` and `UNLOCK` on an existing file require Folder Edit; collection lock changes require Manage/Owner. Account-level read-only and upload-disabled restrictions still apply. A lock request for a missing file continues through the normal Upload, filename and account checks.
+
 ## Limits
 
 - WebDAV uploads can be capped with `FR_WEBDAV_MAX_UPLOAD_BYTES`.

@@ -532,7 +532,7 @@ class FileModel
             return [null, "Server misconfiguration."];
         }
 
-        $dir = (strtolower($folder) === 'root')
+        $dir = ($folder === 'root')
             ? $base
             : $base . DIRECTORY_SEPARATOR . trim($folder, "/\\ ");
 
@@ -581,7 +581,7 @@ class FileModel
             return [null, "Server misconfiguration."];
         }
 
-        $dir = (strtolower($folder) === 'root')
+        $dir = ($folder === 'root')
             ? $base
             : $base . DIRECTORY_SEPARATOR . trim($folder, "/\\ ");
 
@@ -1347,7 +1347,7 @@ class FileModel
             }
         }
 
-        if (!$isLocal && strtolower((string)$folder) !== 'root') {
+        if (!$isLocal && (string)$folder !== 'root') {
             if (!empty($movedToTrash) || !empty($deletedPermanent)) {
                 self::ensureRemoteFolderMarker($storage, rtrim($uploadDir, '/\\'));
             }
@@ -1540,7 +1540,7 @@ class FileModel
             $errors[] = "Failed to update destination metadata.";
         }
 
-        if (!$isLocal && !empty($movedFiles) && strtolower((string)$sourceFolder) !== 'root') {
+        if (!$isLocal && !empty($movedFiles) && (string)$sourceFolder !== 'root') {
             self::ensureRemoteFolderMarker($storage, rtrim($sourceDir, '/\\'));
         }
 
@@ -1651,7 +1651,7 @@ class FileModel
             }
         }
 
-        $targetDir = (strtolower($folder) === 'root')
+        $targetDir = ($folder === 'root')
             ? rtrim($root, '/\\') . DIRECTORY_SEPARATOR
             : rtrim($root, '/\\') . DIRECTORY_SEPARATOR . trim($folder, "/\\ ") . DIRECTORY_SEPARATOR;
 
@@ -1968,7 +1968,7 @@ class FileModel
             return ["error" => "Uploads directory not configured correctly."];
         }
 
-        if (strtolower($folder) === 'root' || $folder === "") {
+        if ($folder === 'root' || $folder === "") {
             $folderPathReal = $baseDir;
         } else {
             if (strpos($folder, '..') !== false) {
@@ -2107,7 +2107,7 @@ class FileModel
         }
 
         // Build target dir
-        if (strtolower(trim($folder) ?: '') === "root") {
+        if ((trim($folder) ?: '') === "root") {
             $relativePath = "";
             $folderNorm = "root";
         } else {
@@ -3310,7 +3310,7 @@ class FileModel
             }
 
             $folder = trim((string)($record['folder'] ?? 'root'));
-            if ($folder === '' || strtolower($folder) === 'root') {
+            if ($folder === '' || $folder === 'root') {
                 $folder = 'root';
             } elseif (!preg_match(REGEX_FOLDER_NAME, $folder)) {
                 continue;
@@ -3362,7 +3362,7 @@ class FileModel
         string $createdBy = '',
         ?int $expiresAt = null
     ): array {
-        if (strtolower($folder) !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
+        if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
             return ['error' => 'Invalid folder name.'];
         }
 
@@ -3723,7 +3723,7 @@ class FileModel
         }
 
         // Validate folder if necessary (this can also be done in the controller).
-        if (strtolower($folder) !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
+        if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
             return ["error" => "Invalid folder name."];
         }
         // Validate file name.
@@ -3758,8 +3758,9 @@ class FileModel
         // Calculate expiration (Unix timestamp).
         $expires = time() + $expirationSeconds;
 
-        // Hash the password if provided.
-        $hashedPassword = !empty($password) ? password_hash($password, PASSWORD_DEFAULT) : "";
+        // Hash every non-empty string, including the valid password "0".
+        $password = (string)$password;
+        $hashedPassword = $password !== '' ? password_hash($password, PASSWORD_DEFAULT) : "";
 
         // File to store share links.
         $shareFile = self::metaRoot() . "share_links.json";
@@ -4229,7 +4230,7 @@ class FileModel
         // Validate the file name and folder
         $folder = trim($folder) ?: 'root';
         $file   = basename(trim($file));
-        if (strtolower($folder) !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
+        if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
             return ["error" => "Invalid folder name."];
         }
         if (!preg_match(REGEX_FILE_NAME, $file)) {
@@ -4353,14 +4354,14 @@ class FileModel
 
         // Determine the target directory.
         $baseDir = rtrim(self::uploadRoot(), '/\\');
-        if (strtolower($folder) !== 'root') {
+        if ($folder !== 'root') {
             $directory = $baseDir . DIRECTORY_SEPARATOR . $folder;
         } else {
             $directory = $baseDir;
         }
 
         // Validate folder.
-        if (strtolower($folder) !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
+        if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
             return ["error" => "Invalid folder name."];
         }
 

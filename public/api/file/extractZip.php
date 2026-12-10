@@ -5,7 +5,7 @@
  * @OA\Post(
  *   path="/api/file/extractZip.php",
  *   summary="Extract archive file(s) into a folder",
- *   description="Supports ZIP/7Z and RAR extraction via server tools. Requires write access on the target folder.",
+ *   description="Supports ZIP/7Z and RAR extraction via server tools. Requires source-file view access and Extract access on the target folder.",
  *   operationId="extractZip",
  *   tags={"Files"},
  *   security={{"cookieAuth": {}}},

@@ -174,6 +174,17 @@ final class AdminDiskUsageApiService
      */
     public static function deleteSnapshot(array $server, array $session, array $query, array $body): array
     {
+        if (($server['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            return self::response(
+                405,
+                [
+                    'ok' => false,
+                    'error' => 'Method not allowed',
+                ],
+                ['Allow' => 'POST']
+            );
+        }
+
         $username = trim((string)($session['username'] ?? ''));
         if ($username === '' || !self::isAdminSession($session)) {
             return self::response(403, [
@@ -182,12 +193,12 @@ final class AdminDiskUsageApiService
             ]);
         }
 
-        $csrfHeader = (string)($server['HTTP_X_CSRF_TOKEN'] ?? '');
+        $csrfHeader = trim((string)($server['HTTP_X_CSRF_TOKEN'] ?? ''));
         $csrfSession = (string)($session['csrf_token'] ?? '');
-        if ($csrfSession !== '' && $csrfHeader !== '' && !hash_equals($csrfSession, $csrfHeader)) {
-            return self::response(400, [
+        if ($csrfSession === '' || $csrfHeader === '' || !hash_equals($csrfSession, $csrfHeader)) {
+            return self::response(403, [
                 'ok' => false,
-                'error' => 'csrf_mismatch',
+                'error' => 'Invalid CSRF token',
             ]);
         }
 

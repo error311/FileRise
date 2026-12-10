@@ -70,6 +70,7 @@ The Admin Panel is where you manage users, folder access, authentication, integr
 ### Storage / Disk Usage
 
 - Storage summary and disk-usage insights (scan-backed).
+- Starting a scan or deleting its cached snapshot is an administrator-only POST action and requires the current CSRF token.
 
 ### Sources
 

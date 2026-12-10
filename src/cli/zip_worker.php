@@ -104,7 +104,7 @@ try {
     if ($baseDir === false) {
         throw new RuntimeException('Uploads directory not configured correctly.');
     }
-    if (strtolower($folder) === 'root' || $folder === "") {
+    if ($folder === 'root' || $folder === "") {
         $folderPathReal = $baseDir;
     } else {
         if (strpos($folder, '..') !== false) throw new RuntimeException('Invalid folder name.');

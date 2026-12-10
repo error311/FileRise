@@ -1087,13 +1087,13 @@ class FolderController
         if (ACL::isOwner($user, $perms, $f)) {
             return true;
         }
-        while ($f !== '' && strcasecmp($f, 'root') !== 0) {
+        while ($f !== '' && $f !== 'root') {
             $pos = strrpos($f, '/');
             if ($pos === false) {
                 break;
             }
             $f = substr($f, 0, $pos);
-            if ($f === '' || strcasecmp($f, 'root') === 0) {
+            if ($f === '' || $f === 'root') {
                 break;
             }
             if (ACL::isOwner($user, $perms, $f)) {
@@ -1312,7 +1312,7 @@ class FolderController
         }
         $folder = ACL::normalizeFolder($folder);
         $f = $folder;
-        while ($f !== '' && strtolower($f) !== 'root') {
+        while ($f !== '' && $f !== 'root') {
             if (ACL::isOwner($username, $perms, $f)) {
                 return true;
             }
@@ -1393,7 +1393,7 @@ class FolderController
 
         // If user owns folder or an ancestor, allow
         $f = $folder;
-        while ($f !== '' && strtolower($f) !== 'root') {
+        while ($f !== '' && $f !== 'root') {
             if (ACL::isOwner($username, $perms, $f)) {
                 return null;
             }
@@ -1511,7 +1511,7 @@ class FolderController
                 echo json_encode(['error' => 'Invalid folder name.']);
                 return;
             }
-            if ($parentIn !== '' && strcasecmp($parentIn, 'root') !== 0 && !preg_match(REGEX_FOLDER_NAME, $parentIn)) {
+            if ($parentIn !== '' && $parentIn !== 'root' && !preg_match(REGEX_FOLDER_NAME, $parentIn)) {
                 http_response_code(400);
                 echo json_encode(['error' => 'Invalid parent folder name.']);
                 return;
@@ -1606,7 +1606,7 @@ class FolderController
         }
 
         $folder = trim((string)$input['folder']);
-        if (strcasecmp($folder, 'root') === 0) {
+        if ($folder === 'root') {
             http_response_code(400);
             echo json_encode(["error" => "Cannot delete root folder."]);
             exit;
@@ -1763,7 +1763,7 @@ class FolderController
 
         // Optional "folder" filter (supports nested like "team/reports")
         $parent = $_GET['folder'] ?? null;
-        if ($parent !== null && $parent !== '' && strcasecmp($parent, 'root') !== 0) {
+        if ($parent !== null && $parent !== '' && $parent !== 'root') {
             $parts = array_filter(explode('/', trim($parent, "/\\ ")), fn($p) => $p !== '');
             if (empty($parts)) {
                 http_response_code(400);
@@ -1827,7 +1827,7 @@ class FolderController
             }
 
             // 3) Optional parent filter (applies to both admin and non-admin)
-            if ($parent && strcasecmp($parent, 'root') !== 0) {
+            if ($parent && $parent !== 'root') {
                 $pref = $parent . '/';
                 $all = array_values(array_filter($all, function ($row) use ($parent, $pref) {
                     $f = $row['folder'] ?? '';
@@ -2078,7 +2078,7 @@ class FolderController
             $backUrl = '';
             if (!empty($token)) {
                 $backUrl = fr_with_base_path('/api/folder/shareFolder.php?token=' . urlencode($token));
-                if (!empty($providedPass)) {
+                if ($providedPass !== '') {
                     $backUrl .= '&pass=' . urlencode($providedPass);
                 }
                 if (!empty($path)) {
@@ -2325,7 +2325,7 @@ class FolderController
         $shareRoot = (string)($ctx['shareRoot'] ?? '');
         if ($pathForName !== '') {
             $nameBase = basename($pathForName);
-        } elseif ($shareRoot !== '' && strtolower($shareRoot) !== 'root') {
+        } elseif ($shareRoot !== '' && $shareRoot !== 'root') {
             $nameBase = basename($shareRoot);
         }
         $nameBase = preg_replace('/[^A-Za-z0-9._-]/', '_', $nameBase);
@@ -2461,7 +2461,7 @@ class FolderController
         if (!$isDropMode) {
             if ($currentPath !== '') {
                 $displayName = basename($currentPath);
-            } elseif ($shareRoot !== '' && strtolower($shareRoot) !== 'root') {
+            } elseif ($shareRoot !== '' && $shareRoot !== 'root') {
                 $displayName = basename($shareRoot);
             }
         }
@@ -2487,7 +2487,7 @@ class FolderController
 
         $shareBaseUrl = fr_with_base_path('/api/folder/shareFolder.php');
         $queryBase = 'token=' . urlencode($token);
-        if (!empty($providedPass)) {
+        if ($providedPass !== '') {
             $queryBase .= '&pass=' . urlencode($providedPass);
         }
         if ($currentPath !== '') {
@@ -2548,7 +2548,7 @@ class FolderController
                             </div>
                             <form action="<?php echo htmlspecialchars(fr_with_base_path('/api/folder/uploadToSharedFolder.php'), ENT_QUOTES, 'UTF-8'); ?>" method="post" enctype="multipart/form-data" class="fr-share-upload-form">
                                 <input type="hidden" name="token" value="<?php echo htmlspecialchars($token, ENT_QUOTES, 'UTF-8'); ?>">
-                                <?php if (!empty($providedPass)) : ?>
+                                <?php if ($providedPass !== '') : ?>
                                     <input type="hidden" name="pass" value="<?php echo htmlspecialchars($providedPass, ENT_QUOTES, 'UTF-8'); ?>">
                                 <?php endif; ?>
                                 <?php if ($currentPath !== '') : ?>
@@ -2575,7 +2575,7 @@ class FolderController
                             </div>
                             <form id="shareDropUploadForm" action="<?php echo htmlspecialchars(fr_with_base_path('/api/folder/uploadToSharedFolder.php'), ENT_QUOTES, 'UTF-8'); ?>" method="post" enctype="multipart/form-data" class="fr-share-upload-form fr-share-upload-form-drop">
                                 <input type="hidden" name="token" value="<?php echo htmlspecialchars($token, ENT_QUOTES, 'UTF-8'); ?>">
-                                <?php if (!empty($providedPass)) : ?>
+                                <?php if ($providedPass !== '') : ?>
                                     <input type="hidden" name="pass" value="<?php echo htmlspecialchars($providedPass, ENT_QUOTES, 'UTF-8'); ?>">
                                 <?php endif; ?>
                                 <?php if ($currentPath !== '') : ?>
@@ -3315,7 +3315,7 @@ class FolderController
         }
         $crossSource = ($sourceId !== '' && $destSourceId !== '' && $sourceId !== $destSourceId);
 
-        if ($source === '' || strcasecmp($source, 'root') === 0) {
+        if ($source === '' || $source === 'root') {
             http_response_code(400);
             echo json_encode(['error' => 'Invalid source folder']);
             return;
@@ -3649,7 +3649,7 @@ class FolderController
 
         $folder = isset($_GET['folder']) ? (string)$_GET['folder'] : 'root';
         $folder = str_replace('\\', '/', trim($folder));
-        $folder = ($folder === '' || strcasecmp($folder, 'root') === 0) ? 'root' : trim($folder, '/');
+        $folder = ($folder === '' || $folder === 'root') ? 'root' : trim($folder, '/');
 
         $mode = isset($_GET['mode']) ? strtolower(trim((string)$_GET['mode'])) : 'encrypt';
         if ($mode !== 'encrypt' && $mode !== 'decrypt') {
@@ -3743,7 +3743,7 @@ class FolderController
 
         $folder = isset($in['folder']) ? (string)$in['folder'] : 'root';
         $folder = str_replace('\\', '/', trim($folder));
-        $folder = ($folder === '' || strcasecmp($folder, 'root') === 0) ? 'root' : trim($folder, '/');
+        $folder = ($folder === '' || $folder === 'root') ? 'root' : trim($folder, '/');
 
         $mode = isset($in['mode']) ? strtolower(trim((string)$in['mode'])) : 'encrypt';
         if ($mode !== 'encrypt' && $mode !== 'decrypt') {

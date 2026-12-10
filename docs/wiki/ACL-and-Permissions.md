@@ -32,6 +32,8 @@ Per-folder ACLs control what a user can do inside each folder. The UI exposes co
 
 Folder ACLs are inherited by default. Admins can override or disable inheritance as needed.
 
+The storage-root sentinel is the exact lowercase value `root`. Folder names are case-sensitive ACL identities, so `ROOT`, `Root`, and other case variants are ordinary folders with their own ACLs and metadata. API clients and integrations must use lowercase `root` when they mean the storage root.
+
 ---
 
 ## Permission details (Folder Access UI behavior)
@@ -58,7 +60,7 @@ These notes describe what the **Folder Access** screen enforces today.
 | Rename file | Rename or Manage | |
 | Copy file | Copy or Manage | |
 | Delete file | Delete or Manage | |
-| Extract archive | Extract or Manage | Checked in each destination folder. Replacing a file also requires Edit or Manage; creating subfolders requires Manage/Owner on the destination parent. Existing uploader metadata is preserved. |
+| Extract archive | View own/all on the archive plus Extract or Manage | Source-file visibility is checked before extraction. Extract is checked in each destination folder. Replacing a file also requires Edit or Manage; creating subfolders requires Manage/Owner on the destination parent. Existing uploader metadata is preserved. |
 | Create folder | Manage | Subfolders require Manage/Owner. |
 | Move (files/folders) | Manage | Owner on an ancestor also qualifies. |
 | Share file | Share File | Also sets Share (server side). |

@@ -22,7 +22,7 @@ final class FolderEncryptionService
     public static function normalizeFolder(string $folder): string
     {
         $folder = str_replace('\\', '/', trim($folder));
-        return ($folder === '' || strcasecmp($folder, 'root') === 0)
+        return ($folder === '' || $folder === 'root')
             ? 'root'
             : trim($folder, '/');
     }

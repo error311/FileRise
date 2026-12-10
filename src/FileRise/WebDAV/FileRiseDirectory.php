@@ -71,6 +71,22 @@ class FileRiseDirectory implements ICollection, INode
         throw new Forbidden('Renaming directories is not supported');
     }
 
+    /** Require directory-management authority before changing collection lock state. */
+    public function assertLockAuthorized(): void
+    {
+        $folderKey = $this->folderKeyForPath($this->path);
+
+        if (!ACL::canMutate($this->perms)) {
+            throw new Forbidden('Account is read-only');
+        }
+        if (FolderCrypto::isEncryptedOrAncestor($folderKey)) {
+            throw new Forbidden('WebDAV is disabled inside encrypted folders');
+        }
+        if (!$this->isAdmin && !ACL::canManage($this->user, $this->perms, $folderKey)) {
+            throw new Forbidden('No permission to lock this folder');
+        }
+    }
+
     // ── ICollection ────────────────────────────────────
 
     public function getChildren(): array

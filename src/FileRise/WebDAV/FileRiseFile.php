@@ -83,6 +83,25 @@ class FileRiseFile implements IFile, INode
         throw new Forbidden('Renaming files via WebDAV is not supported');
     }
 
+    /** Require the same authority as replacing this existing file through WebDAV. */
+    public function assertLockAuthorized(): void
+    {
+        [$folderKey] = $this->split();
+
+        if (!ACL::canMutate($this->perms)) {
+            throw new Forbidden('Account is read-only');
+        }
+        if (FolderCrypto::isEncryptedOrAncestor($folderKey)) {
+            throw new Forbidden('WebDAV is disabled inside encrypted folders');
+        }
+        if (!$this->isAdmin && !empty($this->perms['disableUpload'])) {
+            throw new Forbidden('Uploads are disabled for your account');
+        }
+        if (!$this->isAdmin && !ACL::canEdit($this->user, $this->perms, $folderKey)) {
+            throw new Forbidden('No edit permission in this folder');
+        }
+    }
+
     // ── IFile ───────────────────────────────────────────
 
     public function get()

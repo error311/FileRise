@@ -247,7 +247,7 @@ class FileController
 
         // Direct folder first, then walk up ancestors (excluding 'root' sentinel)
         $f = $folder;
-        while ($f !== '' && strtolower($f) !== 'root') {
+        while ($f !== '' && $f !== 'root') {
             if (ACL::isOwner($username, $userPermissions, $f)) {
                 return true;
             }
@@ -314,7 +314,7 @@ class FileController
 
         // If user owns this folder (or any ancestor), allow
         $f = $folder;
-        while ($f !== '' && strtolower($f) !== 'root') {
+        while ($f !== '' && $f !== 'root') {
             if (ACL::isOwner($username, $userPermissions, $f)) {
                 return null;
             }
@@ -539,7 +539,7 @@ class FileController
     private function normalizeFolder($f): string
     {
         $f = trim((string)$f);
-        if ($f === '' || strtolower($f) === 'root') {
+        if ($f === '' || $f === 'root') {
             return 'root';
         }
         return $f;
@@ -3815,6 +3815,15 @@ class FileController
                 return;
             }
 
+            foreach ($data['files'] as $file) {
+                $archive = basename(trim((string)$file));
+                $accessErr = $this->enforceSingleFileReadAccess($folder, $archive, $username, $perms);
+                if ($accessErr) {
+                    $this->jsonOut(["error" => $accessErr], 403);
+                    return;
+                }
+            }
+
             $result = FileModel::extractZipArchive($folder, $data['files']);
             if (isset($result['success'])) {
                 AuditHook::log('file.extract_zip', [
@@ -4118,7 +4127,7 @@ class FileController
             exit;
         };
 
-        if (!empty($record['password']) && empty($providedPass)) {
+        if (!empty($record['password']) && $providedPass === '') {
             $renderPasswordForm('');
         }
 
@@ -4171,7 +4180,7 @@ class FileController
 
         // Encrypted folders/files: sharing is blocked (v1).
         try {
-            $fKey = ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder;
+            $fKey = ($folder === '' || $folder === 'root') ? 'root' : $folder;
             if (FolderCrypto::isEncryptedOrAncestor($fKey)) {
                 http_response_code(403);
                 header('Content-Type: application/json; charset=utf-8');
@@ -4183,7 +4192,7 @@ class FileController
         }
 
         $storage = StorageRegistry::getAdapter();
-        $folderKey = ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder;
+        $folderKey = ($folder === '' || $folder === 'root') ? 'root' : $folder;
 
         if ($view) {
             $info = FileModel::getDownloadInfo($folderKey, $file);
@@ -4447,7 +4456,7 @@ class FileController
 
         $uploadRoot = class_exists('SourceContext') ? SourceContext::uploadRoot() : (string)UPLOAD_DIR;
         $filePath = rtrim($uploadRoot, '/\\') . DIRECTORY_SEPARATOR;
-        if (!empty($folder) && strtolower($folder) !== 'root') {
+        if (!empty($folder) && $folder !== 'root') {
             $filePath .= $folder . DIRECTORY_SEPARATOR;
         }
         $filePath .= $file;
@@ -4568,8 +4577,8 @@ class FileController
         AuditHook::log('file.download', [
             'user'   => 'share:' . $token,
             'source' => 'share',
-            'folder' => ($folder === '' || strtolower($folder) === 'root') ? 'root' : $folder,
-            'path'   => ($folder === '' || strtolower($folder) === 'root') ? $file : ($folder . '/' . $file),
+            'folder' => ($folder === '' || $folder === 'root') ? 'root' : $folder,
+            'path'   => ($folder === '' || $folder === 'root') ? $file : ($folder . '/' . $file),
             'meta'   => [
                 'token' => $token,
             ],

@@ -39,7 +39,11 @@ use Sabre\DAV\Auth\Backend\BasicCallBack;
 use Sabre\DAV\Auth\Plugin          as AuthPlugin;
 use Sabre\DAV\Locks\Plugin         as LocksPlugin;
 use Sabre\DAV\Locks\Backend\File   as LocksFileBackend;
+use Sabre\DAV\Exception\Forbidden;
+use Sabre\DAV\Exception\NotFound;
+use Sabre\HTTP\RequestInterface;
 use FileRise\WebDAV\FileRiseDirectory;
+use FileRise\WebDAV\FileRiseFile;
 use FileRise\WebDAV\CurrentUser;
 
 // ─── 3) HTTP-Basic backend (delegates to your AuthModel) ────────────────────
@@ -79,6 +83,27 @@ $server->addPlugin(
         new LocksFileBackend(sys_get_temp_dir() . '/sabre-locksdb')
     )
 );
+
+// A lock changes DAV write availability, so read access alone is insufficient.
+// Priority 20 runs after Sabre's authentication listener (priority 10).
+$authorizeLock = static function (RequestInterface $request) use ($server): void {
+    try {
+        $node = $server->tree->getNodeForPath($request->getPath());
+    } catch (NotFound $e) {
+        // LOCK may create a new empty file. Existing createFile()/put() checks
+        // enforce Upload, account restrictions and filename policy for that path.
+        return;
+    }
+
+    if ($node instanceof FileRiseFile || $node instanceof FileRiseDirectory) {
+        $node->assertLockAuthorized();
+        return;
+    }
+
+    throw new Forbidden('Locking is not allowed for this resource');
+};
+$server->on('beforeMethod:LOCK', $authorizeLock, 20);
+$server->on('beforeMethod:UNLOCK', $authorizeLock, 20);
 
 // Keep source and Destination URLs in the same namespace behind subpath proxies.
 \FileRise\WebDAV\RequestPath::configure(

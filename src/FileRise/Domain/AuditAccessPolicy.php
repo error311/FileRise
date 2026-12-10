@@ -20,7 +20,7 @@ final class AuditAccessPolicy
     public static function normalizeFolderFilter(?string $folder): string
     {
         $folder = trim(str_replace('\\', '/', (string)$folder));
-        return ($folder === '' || strcasecmp($folder, 'root') === 0)
+        return ($folder === '' || $folder === 'root')
             ? ''
             : trim($folder, '/');
     }

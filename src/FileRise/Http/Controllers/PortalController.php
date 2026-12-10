@@ -639,7 +639,7 @@ final class PortalController
         }
 
         $current = ACL::normalizeFolder($folder);
-        while ($current !== '' && strcasecmp($current, 'root') !== 0) {
+        while ($current !== '' && $current !== 'root') {
             if (ACL::isOwner($username, $perms, $current)) {
                 return true;
             }

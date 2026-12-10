@@ -55,6 +55,6 @@ if ($sourceId !== '' && class_exists('SourceContext') && SourceContext::sourcesE
 
 $folder = isset($_GET['folder']) ? (string)$_GET['folder'] : 'root';
 $folder = str_replace('\\', '/', trim($folder));
-$folder = ($folder === '' || strcasecmp($folder, 'root') === 0) ? 'root' : trim($folder, '/');
+$folder = ($folder === '' || $folder === 'root') ? 'root' : trim($folder, '/');
 
 echo json_encode(\FileRise\Http\Controllers\FolderController::capabilities($folder, $username), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

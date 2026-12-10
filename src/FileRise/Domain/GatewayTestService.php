@@ -185,7 +185,7 @@ final class GatewayTestService
 
         $rel = str_replace('\\', '/', $rootPath);
         $rel = trim($rel, '/');
-        if ($rel === '' || strcasecmp($rel, 'root') === 0) {
+        if ($rel === '' || $rel === 'root') {
             $target = $baseReal;
         } else {
             $target = $baseReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rel);

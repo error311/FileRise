@@ -1396,10 +1396,10 @@ class FolderModel
     ): array {
         $sourceFolder = trim((string)$sourceFolder, "/\\ ");
         $targetFolder = trim((string)$targetFolder, "/\\ ");
-        if ($sourceFolder === '' || strtolower($sourceFolder) === 'root') {
+        if ($sourceFolder === '' || $sourceFolder === 'root') {
             return ['error' => 'Invalid source folder.'];
         }
-        if ($targetFolder === '' || strtolower($targetFolder) === 'root') {
+        if ($targetFolder === '' || $targetFolder === 'root') {
             return ['error' => 'Invalid destination folder.'];
         }
 
@@ -1578,7 +1578,7 @@ class FolderModel
         $folderName = trim((string)$folderName);
         $parentIn   = trim((string)$parent);
 
-        $parent = ($parentIn === '' || strcasecmp($parentIn, 'root') === 0) ? 'root' : $parentIn;
+        $parent = ($parentIn === '' || $parentIn === 'root') ? 'root' : $parentIn;
         $folderName = trim($folderName);
         if ($folderName === '') {
             return ['success' => false, 'error' => 'Folder name required'];
@@ -1670,7 +1670,7 @@ class FolderModel
         if (class_exists('SourceContext') && SourceContext::isReadOnly()) {
             return ['error' => 'Source is read-only.'];
         }
-        if (strtolower($folder) === 'root') {
+        if ($folder === 'root') {
             return ['error' => 'Cannot delete root folder.'];
         }
 
@@ -1814,7 +1814,7 @@ class FolderModel
      */
     public static function deleteFolder(string $folder): array
     {
-        if (strtolower($folder) === 'root') {
+        if ($folder === 'root') {
             return ["error" => "Cannot delete root folder."];
         }
 
@@ -2095,7 +2095,7 @@ class FolderModel
     private static function getFolderListLocalShallow(string $parent, bool $includeCounts, string $baseDir): array
     {
         $parentRel = trim(str_replace('\\', '/', $parent));
-        $parentRel = ($parentRel === '' || strcasecmp($parentRel, 'root') === 0)
+        $parentRel = ($parentRel === '' || $parentRel === 'root')
             ? 'root'
             : trim($parentRel, '/');
         if ($parentRel !== 'root') {
@@ -2282,7 +2282,7 @@ class FolderModel
     {
         $storage = self::storage();
         $base = rtrim(self::uploadRoot(), "/\\");
-        $parentRel = (strcasecmp($parent, 'root') === 0 || $parent === '')
+        $parentRel = ($parent === 'root' || $parent === '')
             ? 'root'
             : trim($parent, "/\\");
         $parentAbs = ($parentRel === 'root') ? $base : ($base . DIRECTORY_SEPARATOR . $parentRel);
@@ -2674,7 +2674,7 @@ class FolderModel
 
     private static function buildSharedFolderKey(string $shareRootKey, string $subPath): string
     {
-        if ($shareRootKey === '' || strtolower($shareRootKey) === 'root') {
+        if ($shareRootKey === '' || $shareRootKey === 'root') {
             return $subPath === '' ? 'root' : $subPath;
         }
         return $subPath === '' ? $shareRootKey : ($shareRootKey . '/' . $subPath);
@@ -2768,7 +2768,7 @@ class FolderModel
             return ["error" => "This share link has expired."];
         }
 
-        if (!empty($record['password']) && empty($providedPass)) {
+        if (!empty($record['password']) && ($providedPass === null || $providedPass === '')) {
             return ["needs_password" => true];
         }
         if (!empty($record['password'])) {

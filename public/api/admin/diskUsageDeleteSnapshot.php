@@ -9,7 +9,7 @@
  *   operationId="adminDiskUsageDeleteSnapshot",
  *   tags={"Admin"},
  *   security={{"cookieAuth": {}}},
- *   @OA\Parameter(name="X-CSRF-Token", in="header", required=false, @OA\Schema(type="string")),
+ *   @OA\Parameter(name="X-CSRF-Token", in="header", required=true, @OA\Schema(type="string")),
  *   @OA\RequestBody(
  *     required=false,
  *     @OA\JsonContent(
@@ -17,8 +17,8 @@
  *     )
  *   ),
  *   @OA\Response(response=200, description="Snapshot deleted"),
- *   @OA\Response(response=400, description="CSRF mismatch"),
- *   @OA\Response(response=403, description="Forbidden"),
+ *   @OA\Response(response=403, description="Forbidden or invalid CSRF token"),
+ *   @OA\Response(response=405, description="Method not allowed"),
  *   @OA\Response(response=500, description="Server error")
  * )
  */
