@@ -26,6 +26,16 @@ Each source has its own root and trash behavior. ACLs are enforced per source.
 
 ---
 
+## Administrator and outbound-network trust boundary
+
+Adding, editing, or testing a Source is restricted to authenticated FileRise administrators and requires the current CSRF token. Connection and capability tests originate from the FileRise server, not from the administrator's browser, and their diagnostics may reflect whether the configured service is reachable.
+
+Sources are outbound storage integrations. FileRise intentionally supports storage services on local, container, private, and public networks, including custom ports. WebDAV Sources support HTTP and HTTPS; the WebDAV client restricts direct and redirected requests to those protocols. This server-side connection behavior is expected for an administrator-configured storage connector.
+
+FileRise therefore treats administrators as trusted to choose Source destinations. If administrators must not reach particular hosts, ports, or network ranges, enforce that boundary with container, host, firewall, proxy, or other egress controls. Grant FileRise administrator access only to people trusted with the instance's outbound storage configuration.
+
+---
+
 ## Common fields and behavior
 
 - Source ID: unique slug used internally and in URLs.

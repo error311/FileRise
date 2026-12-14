@@ -10,6 +10,10 @@ Sources let you connect multiple storage backends (local, S3-compatible, SMB, SF
 4. Click Test to verify access.
 5. Save, then browse the new source in the UI.
 
+## Security boundary
+
+Source configuration and tests are administrator-only and require CSRF protection. Tests run from the FileRise server and intentionally support local, container, private, and public storage destinations. Treat FileRise administrators as trusted to configure outbound storage connections; use container, host, firewall, proxy, or other egress controls when particular network destinations must remain unreachable. See Pro Sources for the complete trust-boundary guidance.
+
 ## OAuth-based sources
 
 Google Drive, OneDrive, and Dropbox require an OAuth app plus a refresh token.

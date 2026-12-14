@@ -3377,13 +3377,13 @@ class FileController
             return;
         }
         $job = json_decode((string)@file_get_contents($tokFile), true) ?: [];
-        @unlink($tokFile); // one-shot token
-
         if (($job['user'] ?? '') !== $username) {
             http_response_code(403);
             echo "Forbidden";
             return;
         }
+        @unlink($tokFile); // one-shot token
+
         $zip = (string)($job['zipPath'] ?? '');
         $zipReal = realpath($zip);
         $root = realpath(rtrim($metaRoot, '/\\') . '/ziptmp');
@@ -5130,6 +5130,10 @@ class FileController
             $username        = $_SESSION['username'] ?? '';
             $userPermissions = $this->loadPerms($username);
             if (!$this->requireWritableAccount($userPermissions)) {
+                return;
+            }
+            if ($deleteGlobal && !$this->isAdmin($userPermissions)) {
+                $this->jsonOut(["error" => "Admin only"], 403);
                 return;
             }
 

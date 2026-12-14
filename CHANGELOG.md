@@ -1,5 +1,25 @@
 # Changelog
 
+## Changes 12/13/2026 (v3.50.0)
+
+`release(v3.50.0): improve authorization consistency`
+
+**Security**
+
+- Improved authorization consistency for generated archive downloads and shared metadata administration.
+- Updated the bundled `phpseclib/phpseclib` dependency to 3.0.59.
+
+**Documentation**
+
+- Clarified the trusted-administrator and outbound-network boundary for storage Sources, including private-network support and deployment egress controls.
+
+**Upgrade notes**
+
+- No account, ACL, archive, file, metadata, storage, Docker volume or configuration migration is required.
+- Existing archive-download clients and supported Source configurations retain their normal behavior.
+
+---
+
 ## Changes 12/10/2026 (v3.49.0)
 
 `release(v3.49.0): harden authorization and request validation`

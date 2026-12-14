@@ -1803,6 +1803,10 @@ final class McpCoreOpsService
                 ? self::truncateUtf8($tagToDeleteRaw, self::MAX_TAG_NAME_CHARS)
                 : null;
 
+            if ($deleteGlobal && !$ctx->isAdmin()) {
+                throw new RuntimeException('Admin only', 403);
+            }
+
             $username = $ctx->username();
             $perms = $ctx->permissions();
 

@@ -5,7 +5,7 @@
  * @OA\Post(
  *   path="/api/file/saveFileTag.php",
  *   summary="Save tags for a file (or delete one)",
- *   description="Requires write access and (for non-admins) ownership when modifying.",
+ *   description="File tag changes require write access and, for non-admins, ownership. Deleting an entry from the source-wide shared palette requires an administrator.",
  *   operationId="saveFileTag",
  *   tags={"Tags"},
  *   security={{"cookieAuth": {}}},

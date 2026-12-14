@@ -5,9 +5,10 @@
  * @OA\Get(
  *   path="/api/file/getFileTag.php",
  *   summary="Get global file tags",
- *   description="Returns tag metadata for the authenticated session.",
+ *   description="Returns the source-wide shared tag palette for the authenticated session.",
  *   operationId="getFileTag",
  *   tags={"Tags"},
+ *   security={{"cookieAuth": {}}},
  *   @OA\Parameter(name="sourceId", in="query", required=false, @OA\Schema(type="string"), description="Optional source id (Pro sources)."),
  *   @OA\Response(response=200, description="Tags map (model-defined JSON)")
  * )
