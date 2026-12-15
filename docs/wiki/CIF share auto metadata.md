@@ -44,7 +44,9 @@ When `SCAN_ON_START=true`, FileRise runs:
 /var/www/scripts/scan_uploads.php
 ```
 
-This indexes existing files into `/var/www/metadata` so they appear in the UI.
+This adds or repairs records in `/var/www/metadata` for existing files. Physical files may already
+appear in the UI before a scan, but metadata is used for uploader/ownership information and other
+file operations.
 
 You can also run it manually:
 
@@ -57,4 +59,7 @@ docker exec -it <container> php /var/www/scripts/scan_uploads.php
 ## Notes
 
 - `SCAN_ON_START` is intended for first run or occasional rescan.
+- It runs once when the container starts; it is not a periodic scanner or filesystem watcher.
+- Creating a file share for an otherwise authorized file can initialize that file's missing metadata
+  on demand. A full scan remains useful after bulk imports or restores.
 - Once permissions are correct, set `CHOWN_ON_START=false` for faster startups.

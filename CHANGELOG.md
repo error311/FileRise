@@ -1,5 +1,25 @@
 # Changelog
 
+## Changes 12/15/2026 (v3.51.0)
+
+`release(v3.51.0): restore file sharing for imported files`
+
+**Fixed**
+
+- Individual file shares can now initialize missing metadata for authorized files added directly to trusted storage after startup, without requiring a container restart or metadata scan.
+- Imported files are recorded without assigning ownership to the user creating the share; existing file metadata and share identities remain unchanged.
+
+**Documentation**
+
+- Clarified that `SCAN_ON_START` is a one-time startup scan and remains useful for bulk imports and restores, while authorized individual file sharing can initialize missing metadata on demand.
+
+**Upgrade notes**
+
+- No account, ACL, file, share, metadata, storage, Docker volume or configuration migration is required.
+- Folder shares, existing file shares and files already indexed by FileRise retain their existing behavior.
+
+---
+
 ## Changes 12/13/2026 (v3.50.0)
 
 `release(v3.50.0): improve authorization consistency`

@@ -3652,12 +3652,12 @@ class FileModel
     }
 
     /**
-     * Returns the stable random identity for a shareable file, creating it when needed.
+     * Returns the stable random identity for a shareable file, creating imported metadata when needed.
      */
     private static function bindFileShareIdentity(string $folder, string $file): ?string
     {
         $metadataFile = self::getMetadataFilePath($folder);
-        $handle = @fopen($metadataFile, 'r+b');
+        $handle = @fopen($metadataFile, 'c+b');
         if ($handle === false) {
             return null;
         }
@@ -3667,8 +3667,26 @@ class FileModel
                 return null;
             }
 
-            $metadata = json_decode((string)stream_get_contents($handle), true);
-            if (!is_array($metadata) || !isset($metadata[$file]) || !is_array($metadata[$file])) {
+            $raw = (string)stream_get_contents($handle);
+            if (trim($raw) === '') {
+                $metadata = [];
+            } else {
+                $metadata = json_decode($raw, true);
+            }
+            if (!is_array($metadata)) {
+                return null;
+            }
+
+            $changed = false;
+            if (!isset($metadata[$file])) {
+                $now = date(DATE_TIME_FORMAT);
+                $metadata[$file] = [
+                    'uploaded' => $now,
+                    'modified' => $now,
+                    'uploader' => 'Imported',
+                ];
+                $changed = true;
+            } elseif (!is_array($metadata[$file])) {
                 return null;
             }
 
@@ -3676,6 +3694,10 @@ class FileModel
             if (preg_match('/^[a-f0-9]{32}$/', $identity) !== 1) {
                 $identity = bin2hex(random_bytes(16));
                 $metadata[$file]['fileInstanceId'] = $identity;
+                $changed = true;
+            }
+
+            if ($changed) {
                 $encoded = json_encode($metadata, JSON_PRETTY_PRINT);
                 if (!is_string($encoded) || !rewind($handle) || !ftruncate($handle, 0)) {
                     return null;

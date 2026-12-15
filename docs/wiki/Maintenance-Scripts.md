@@ -20,7 +20,9 @@ Manual:
 php /var/www/scripts/scan_uploads.php
 ```
 
-Tip: `SCAN_ON_START=true` runs this once when the container starts.
+Tip: `SCAN_ON_START=true` runs this once when the container starts; it is not a periodic scanner or
+filesystem watcher. File-share creation can initialize missing metadata for an otherwise authorized
+individual file. Run the scanner after bulk imports or restores that need complete metadata.
 
 ---
 
