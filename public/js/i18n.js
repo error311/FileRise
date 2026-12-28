@@ -762,6 +762,8 @@ const translations = {
     "extract_result_warning": "{result} Warning: {warning}",
     "extracting_files": "Extracting files…",
     "file_edit_too_large": "This file is larger than {size} MB and cannot be edited in the browser.",
+    "file_edit_save_failed": "Save failed. Your changes are still in the editor. Please try again.",
+    "file_edit_newer_changes": "The earlier version was saved. Save again to keep your latest changes.",
     "fill_all_fields": "Please fill in all fields.",
     "folder_crypto_failed": "Folder crypto failed.",
     "folder_crypto_failed_detail": "Folder crypto failed: {error}",

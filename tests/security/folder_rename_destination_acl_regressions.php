@@ -214,6 +214,32 @@ try {
         'Administrator moves to root should remain allowed',
         $errors
     );
+    $acl['folders']['2026'] = folderRenameAclRecord('editor');
+    $acl['folders']['2026/drafts'] = folderRenameAclRecord('author');
+    $acl['folders']['2026/drafts']['custom'] = 'keep';
+    $acl['groups'] = ['team' => ['members' => ['editor']]];
+    $acl['extra'] = ['version' => 1];
+    $aclPath = $metaDir . 'folder_acl.json';
+    file_put_contents($aclPath, json_encode($acl, JSON_THROW_ON_ERROR), LOCK_EX);
+    $stats = \FileRise\Support\ACL::migrateSubtree('2026', 'archive/2026');
+    $expected = $acl;
+    foreach (['2026', '2026/drafts'] as $key) {
+        $expected['folders']['archive/' . $key] = $acl['folders'][$key];
+        unset($expected['folders'][$key]);
+    }
+    folderRenameAclFailIf(
+        $stats !== ['changed' => true, 'moved' => 2]
+        || json_decode(file_get_contents($aclPath), true, 512, JSON_THROW_ON_ERROR) !== $expected,
+        'Moving a subtree must preserve unrelated grants, groups and metadata',
+        $errors
+    );
+    folderRenameAclFailIf(
+        !\FileRise\Support\ACL::hasGrant('author', 'archive/2026/drafts', 'owners')
+        || \FileRise\Support\ACL::hasGrant('author', '2026/drafts', 'owners')
+        || \FileRise\Support\ACL::migrateSubtree('2026', 'archive/2026')['changed'],
+        'The ACL cache and repeated migration must reflect the completed move',
+        $errors
+    );
 } finally {
     folderRenameAclRmTree($tmpBase);
 }

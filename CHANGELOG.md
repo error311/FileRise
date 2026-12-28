@@ -1,5 +1,31 @@
 # Changelog
 
+## Changes 12/27/2026 (v3.52.0)
+
+`release(v3.52.0): improve file operation consistency`
+
+**Security**
+
+- Improved input validation and authorization consistency across file operations.
+- Strengthened access controls for storage and shared content.
+- Improved permission checks for archive operations.
+- Improved permission consistency for file transfers across storage sources.
+
+**Fixed**
+
+- Improved permission handling when moving and renaming folders.
+- The text editor keeps unsaved changes open when a save fails. File operations now explain when a filename needs to be renamed.
+
+**Upgrade notes**
+
+- No data or configuration migration is required.
+- API clients should use the documented filename and folder fields separately.
+- Choose ZIP for archive downloads containing filenames with double quotes.
+- On local Linux storage, users with the appropriate permissions can download existing files with leading or trailing spaces and rename them in FileRise. Rename these files before sharing, editing, moving or deleting them. New names must omit outer spaces. Spaces inside names remain supported.
+- On Windows and remote storage adapters, administrators may need to rename affected files directly on storage and reconcile their metadata. Back up uploads and metadata first.
+
+---
+
 ## Changes 12/15/2026 (v3.51.0)
 
 `release(v3.51.0): restore file sharing for imported files`

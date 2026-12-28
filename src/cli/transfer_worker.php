@@ -222,19 +222,17 @@ $metadataPathForFolder = static function (string $folder): string {
     return MetadataPath::path($metaRoot, $folder);
 };
 
-$loadFolderMetadata = static function (string $folder, string $sourceId) use ($withSourceContext, $metadataPathForFolder): array {
-    return (array)$withSourceContext($sourceId, static function () use ($folder, $metadataPathForFolder): array {
-        $meta = $metadataPathForFolder($folder);
-        if (!is_file($meta)) {
-            return [];
-        }
-        $raw = @file_get_contents($meta);
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
-        return is_array($decoded) ? $decoded : [];
-    });
+$loadFolderMetadata = static function (string $folder) use ($metadataPathForFolder): array {
+    $meta = $metadataPathForFolder($folder);
+    if (!is_file($meta)) {
+        return [];
+    }
+    $raw = @file_get_contents($meta);
+    $decoded = is_string($raw) ? json_decode($raw, true) : null;
+    return is_array($decoded) ? $decoded : [];
 };
 
-$enforceScopeAndOwnership = static function (string $sourceFolder, array $files, string $username, array $perms, string $sourceId) use ($isAdminUser, $loadFolderMetadata): ?string {
+$enforceScopeAndOwnership = static function (string $sourceFolder, array $files, string $username, array $perms) use ($isAdminUser, $loadFolderMetadata): ?string {
     $ignoreOwnership = $isAdminUser($username, $perms)
         || ($perms['bypassOwnership'] ?? (defined('DEFAULT_BYPASS_OWNERSHIP') ? DEFAULT_BYPASS_OWNERSHIP : false));
     if ($ignoreOwnership) {
@@ -245,9 +243,9 @@ $enforceScopeAndOwnership = static function (string $sourceFolder, array $files,
         return null;
     }
 
-    $metadata = $loadFolderMetadata($sourceFolder, $sourceId);
+    $metadata = $loadFolderMetadata($sourceFolder);
     foreach ($files as $file) {
-        $name = basename(trim((string)$file));
+        $name = $file;
         if ($name === '') {
             continue;
         }
@@ -428,10 +426,15 @@ try {
         $rawFiles = is_array($job['files'] ?? null) ? $job['files'] : [];
         $files = [];
         foreach ($rawFiles as $name) {
-            $bn = basename(trim((string)$name));
-            if ($bn !== '') {
-                $files[] = $bn;
+            if (!is_string($name) || !\FileRise\Support\LogicalPathPolicy::isSafeFileName($name)) {
+                $job['status'] = 'error';
+                $job['phase'] = 'error';
+                $job['error'] = 'Invalid file name.';
+                $job['endedAt'] = time();
+                $save();
+                exit(0);
             }
+            $files[] = $name;
         }
         $files = array_values(array_unique($files));
         if (!$files) {
@@ -463,6 +466,8 @@ try {
                 $jobUser,
                 $activePerms,
                 $sourceFolder,
+                $filesToCheck,
+                $enforceScopeAndOwnership,
                 $enforceFolderScope,
                 $ownsFolderOrAncestor
             ): ?string {
@@ -490,13 +495,14 @@ try {
                     }
                 }
 
-                return null;
+                // Resolve both the read grant and uploader metadata in the job's source.
+                return $enforceScopeAndOwnership($sourceFolder, $filesToCheck, $jobUser, $activePerms);
             });
             if ($srcErr) {
                 return (string)$srcErr;
             }
 
-            $dstErr = $withSourceContext($destSourceId, static function () use (
+            return $withSourceContext($destSourceId, static function () use (
                 $isMoveOp,
                 $jobUser,
                 $activePerms,
@@ -527,11 +533,6 @@ try {
                 }
                 return null;
             });
-            if ($dstErr) {
-                return (string)$dstErr;
-            }
-
-            return $enforceScopeAndOwnership($sourceFolder, $filesToCheck, $jobUser, $activePerms, $sourceId);
         };
 
         $preflightErr = $validateFileTransferAccess($files, $perms);

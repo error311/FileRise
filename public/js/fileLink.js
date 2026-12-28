@@ -105,7 +105,7 @@ async function createAuthFileLink(folder, file, sourceId = '') {
 }
 
 export async function openFileLinkModal(fileObj, folder) {
-  const fileName = String(fileObj?.name || '').trim();
+  const fileName = String(fileObj?.name || '');
   if (!fileName) {
     showToast(t('unknown_error'), 'error');
     return;

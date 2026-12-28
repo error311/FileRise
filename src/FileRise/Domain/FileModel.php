@@ -158,6 +158,43 @@ class FileModel
         return null;
     }
 
+    /** Keep automatic volume discovery within the caller's readable files. */
+    private static function stageOwnedArchive(
+        string $directory,
+        string $archive,
+        array $metadata,
+        string $actor,
+        string $workspace,
+        int $maxBytes
+    ): bool {
+        $names = [$archive];
+        if (preg_match('/\.rar$|\.r\d{2}$/i', $archive)) {
+            $stem = preg_replace('/(?:\.part\d+|[-_.]\d+)?\.rar$|\.r\d{2}$/i', '', $archive);
+            $volume = '/^' . preg_quote($stem, '/') . '(?:\.r\d{2,}|\.part\d+\.rar|[-_.]\d+\.rar|\.rar)$/iD';
+            foreach (array_keys($metadata) as $name) {
+                if ($name !== $archive && preg_match($volume, (string)$name)) {
+                    $names[] = (string)$name;
+                }
+            }
+        }
+        foreach ($names as $name) {
+            $uploader = (string)($metadata[$name]['uploader'] ?? '');
+            if (!LogicalPathPolicy::isSafeFileName($name) || strcasecmp($uploader, $actor) !== 0) {
+                continue;
+            }
+            $path = $directory . DIRECTORY_SEPARATOR . $name;
+            if (is_link($path) || !is_file($path)) {
+                continue;
+            }
+            $size = @filesize($path);
+            if ($size === false || $size > $maxBytes || !@copy($path, $workspace . DIRECTORY_SEPARATOR . $name)) {
+                return false;
+            }
+            $maxBytes -= $size;
+        }
+        return is_file($workspace . DIRECTORY_SEPARATOR . $archive);
+    }
+
     private static function removeArchiveWorkspace(string $path): void
     {
         if (!file_exists($path) && !is_link($path)) {
@@ -509,7 +546,7 @@ class FileModel
     {
         $folder = trim($folder) ?: 'root';
 
-        if (!LogicalPathPolicy::isSafeFolder($folder)) {
+        if (ACL::isInternalFolder($folder) || !LogicalPathPolicy::isSafeFolder($folder)) {
             return [null, "Invalid folder name."];
         }
 
@@ -538,7 +575,10 @@ class FileModel
 
         if ($isLocal && $create) {
             $ancestor = self::nearestExistingAncestorRealPath($dir);
-            if ($ancestor === null || !self::pathIsWithinRoot($ancestor, $base)) {
+            if (
+                $ancestor === null || !self::pathIsWithinRoot($ancestor, $base)
+                || ACL::isInternalFolder(substr($ancestor, strlen($base)))
+            ) {
                 return [null, "Invalid folder path."];
             }
         }
@@ -554,7 +594,10 @@ class FileModel
 
         if ($isLocal) {
             $real = realpath($dir);
-            if ($real === false || !self::pathIsWithinRoot($real, $base)) {
+            if (
+                $real === false || !self::pathIsWithinRoot($real, $base)
+                || ACL::isInternalFolder(substr($real, strlen($base)))
+            ) {
                 return [null, "Invalid folder path."];
             }
             return [$real, null];
@@ -571,7 +614,7 @@ class FileModel
     ): array {
         $folder = trim($folder) ?: 'root';
 
-        if (!LogicalPathPolicy::isSafeFolder($folder)) {
+        if (ACL::isInternalFolder($folder) || !LogicalPathPolicy::isSafeFolder($folder)) {
             return [null, "Invalid folder name."];
         }
 
@@ -587,7 +630,10 @@ class FileModel
 
         if ($isLocal && $create) {
             $ancestor = self::nearestExistingAncestorRealPath($dir);
-            if ($ancestor === null || !self::pathIsWithinRoot($ancestor, $base)) {
+            if (
+                $ancestor === null || !self::pathIsWithinRoot($ancestor, $base)
+                || ACL::isInternalFolder(substr($ancestor, strlen($base)))
+            ) {
                 return [null, "Invalid folder path."];
             }
         }
@@ -603,7 +649,10 @@ class FileModel
 
         if ($isLocal) {
             $real = realpath($dir);
-            if ($real === false || !self::pathIsWithinRoot($real, $base)) {
+            if (
+                $real === false || !self::pathIsWithinRoot($real, $base)
+                || ACL::isInternalFolder(substr($real, strlen($base)))
+            ) {
                 return [null, "Invalid folder path."];
             }
             return [$real, null];
@@ -661,15 +710,14 @@ class FileModel
         $srcMetadata  = file_exists($srcMetaFile)  ? (json_decode(file_get_contents($srcMetaFile), true)  ?: []) : [];
         $destMetadata = file_exists($destMetaFile) ? (json_decode(file_get_contents($destMetaFile), true) ?: []) : [];
 
-        $safeFileNamePattern = REGEX_FILE_NAME;
         $actor = $_SESSION['username'] ?? 'Unknown';
         $now   = date(DATE_TIME_FORMAT);
 
         foreach ($files as $fileName) {
-            $originalName = basename(trim($fileName));
+            $originalName = $fileName;
             $basename     = $originalName;
 
-            if (!preg_match($safeFileNamePattern, $basename)) {
+            if (!LogicalPathPolicy::isSafeFileName($basename)) {
                 $errors[] = "$basename has an invalid name.";
                 continue;
             }
@@ -930,15 +978,14 @@ class FileModel
         $srcMetadata  = is_file($srcMetaFile) ? (json_decode((string)file_get_contents($srcMetaFile), true) ?: []) : [];
         $destMetadata = is_file($destMetaFile) ? (json_decode((string)file_get_contents($destMetaFile), true) ?: []) : [];
 
-        $safeFileNamePattern = REGEX_FILE_NAME;
         $actor = $_SESSION['username'] ?? 'Unknown';
         $now   = date(DATE_TIME_FORMAT);
 
         foreach ($files as $fileName) {
-            $originalName = basename(trim((string)$fileName));
+            $originalName = (string)$fileName;
             $basename = $originalName;
 
-            if (!preg_match($safeFileNamePattern, $basename)) {
+            if (!LogicalPathPolicy::isSafeFileName($basename)) {
                 $errors[] = "$basename has an invalid name.";
                 continue;
             }
@@ -1078,13 +1125,12 @@ class FileModel
         $destMetadata = is_file($destMetaFile) ? (json_decode((string)file_get_contents($destMetaFile), true) ?: []) : [];
 
         $movedFiles = [];
-        $safeFileNamePattern = REGEX_FILE_NAME;
 
         foreach ($files as $fileName) {
-            $originalName = basename(trim((string)$fileName));
+            $originalName = (string)$fileName;
             $basename = $originalName;
 
-            if (!preg_match($safeFileNamePattern, $basename)) {
+            if (!LogicalPathPolicy::isSafeFileName($basename)) {
                 $errors[] = "$basename has invalid characters.";
                 continue;
             }
@@ -1258,13 +1304,12 @@ class FileModel
 
         $movedToTrash = [];
         $deletedPermanent = [];
-        $safeFileNamePattern = REGEX_FILE_NAME;
 
         foreach ($files as $fileName) {
-            $basename = basename(trim($fileName));
+            $basename = $fileName;
 
             // Validate the file name.
-            if (!preg_match($safeFileNamePattern, $basename)) {
+            if (!LogicalPathPolicy::isSafeFileName($basename)) {
                 $errors[] = "$basename has an invalid name.";
                 continue;
             }
@@ -1431,15 +1476,14 @@ class FileModel
         }
 
         $movedFiles = [];
-        $safeFileNamePattern = REGEX_FILE_NAME;
 
         foreach ($files as $fileName) {
             // Save the original file name for metadata lookup.
-            $originalName = basename(trim($fileName));
+            $originalName = $fileName;
             $basename = $originalName;
 
             // Validate the file name.
-            if (!preg_match($safeFileNamePattern, $basename)) {
+            if (!LogicalPathPolicy::isSafeFileName($basename)) {
                 $errors[] = "$basename has invalid characters.";
                 continue;
             }
@@ -1551,6 +1595,30 @@ class FileModel
         }
     }
 
+    /** Resolve only literal local files, rejecting storage that aliases padded names. */
+    private static function hasExactLocalEntry(StorageAdapterInterface $storage, string $directory, string $name): bool
+    {
+        if (!$storage->isLocal() || DIRECTORY_SEPARATOR === '\\') {
+            return false;
+        }
+        $prefix = rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        $path = $prefix . $name;
+        $entry = @lstat($path);
+        if ($entry === false || ($entry['mode'] & 0170000) !== 0100000 || basename((string)realpath($path)) !== $name) {
+            return false;
+        }
+        foreach (array_unique([ltrim($name), rtrim($name), trim($name)]) as $other) {
+            if ($other === $name) {
+                continue;
+            }
+            $neighbor = @stat($prefix . $other);
+            if ($neighbor !== false && $neighbor['dev'] === $entry['dev'] && $neighbor['ino'] === $entry['ino']) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * Renames a file within a given folder and updates folder metadata.
      *
@@ -1568,13 +1636,11 @@ class FileModel
         }
         $directory .= DIRECTORY_SEPARATOR;
 
-        // Sanitize file names.
-        $oldName = basename(trim($oldName));
-        $newName = basename(trim($newName));
-
-        // Validate file names using REGEX_FILE_NAME.
-        if (!preg_match(REGEX_FILE_NAME, $oldName) || !UploadNamePolicy::isAllowedForWrite($newName)) {
+        if (!LogicalPathPolicy::isExistingFileName($oldName) || !UploadNamePolicy::isAllowedForWrite($newName)) {
             return ["error" => "Invalid file name."];
+        }
+        if ($oldName !== trim($oldName) && !self::hasExactLocalEntry($storage, $directory, $oldName)) {
+            return ["error" => LogicalPathPolicy::fileNameError($oldName)];
         }
 
         $oldPath = $directory . $oldName;
@@ -1622,7 +1688,6 @@ class FileModel
     public static function saveFile(string $folder, string $fileName, $content, ?string $uploader = null): array
     {
         $folder   = trim($folder) ?: 'root';
-        $fileName = basename(trim($fileName));
 
         if (!LogicalPathPolicy::isSafeFolder($folder)) {
             return ["error" => "Invalid folder name"];
@@ -1749,10 +1814,11 @@ class FileModel
         $isLocal = $storage->isLocal();
         $root = self::uploadRoot();
 
-        // Validate file name using REGEX_FILE_NAME.
-        $file = basename(trim($file));
-        if (!preg_match(REGEX_FILE_NAME, $file)) {
-            return ["error" => "Invalid file name."];
+        if (
+            ACL::isInternalFolder($folder) || !LogicalPathPolicy::isExistingFileName($file)
+            || (!$isLocal && $file !== trim($file))
+        ) {
+            return ["error" => LogicalPathPolicy::fileNameError($file)];
         }
 
         if (!$isLocal) {
@@ -1841,6 +1907,9 @@ class FileModel
         }
 
         // Build the file path.
+        if ($file !== trim($file) && !self::hasExactLocalEntry($storage, $directory, $file)) {
+            return ["error" => LogicalPathPolicy::fileNameError($file)];
+        }
         $filePath     = $directory . DIRECTORY_SEPARATOR . $file;
         $realFilePath = realpath($filePath);
 
@@ -1850,6 +1919,9 @@ class FileModel
         }
         if (!file_exists($realFilePath)) {
             return ["error" => "File not found."];
+        }
+        if (ACL::isInternalFolder(substr(dirname($realFilePath), strlen($uploadDirReal)))) {
+            return ["error" => "Access forbidden."];
         }
 
         // Get the MIME type with safe fallback.
@@ -1882,10 +1954,9 @@ class FileModel
         }
 
         $uploadDir = rtrim($uploadDir, '/\\') . DIRECTORY_SEPARATOR;
-        $safeFileNamePattern = REGEX_FILE_NAME;
 
         foreach ($files as $fileName) {
-            $originalName = basename(trim((string)$fileName));
+            $originalName = (string)$fileName;
             $basename     = $originalName;
 
             if ($basename === '') {
@@ -1893,7 +1964,7 @@ class FileModel
                 continue;
             }
 
-            if (!preg_match($safeFileNamePattern, $basename)) {
+            if (!LogicalPathPolicy::isSafeFileName($basename)) {
                 $errors[] = "$basename has an invalid name.";
                 continue;
             }
@@ -1982,7 +2053,10 @@ class FileModel
             }
             $folderPath = rtrim(self::uploadRoot(), '/\\') . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts);
             $folderPathReal = realpath($folderPath);
-            if ($folderPathReal === false || strpos($folderPathReal, $baseDir) !== 0) {
+            if (
+                $folderPathReal === false || !self::pathIsWithinRoot($folderPathReal, $baseDir)
+                || ACL::isInternalFolder(substr($folderPathReal, strlen($baseDir)))
+            ) {
                 return ["error" => "Folder not found."];
             }
         }
@@ -1990,8 +2064,8 @@ class FileModel
         // Collect files to zip (only regular files in the chosen folder)
         $filesToZip = [];
         foreach ($files as $fileName) {
-            $fileName = basename(trim((string)$fileName));
-            if (!preg_match(REGEX_FILE_NAME, $fileName)) {
+            $fileName = (string)$fileName;
+            if (!LogicalPathPolicy::isSafeFileName($fileName)) {
                 continue;
             }
             $fullPath = $folderPathReal . DIRECTORY_SEPARATOR . $fileName;
@@ -2126,7 +2200,10 @@ class FileModel
             return ["error" => "Folder not found."];
         }
         $folderPathReal = realpath($folderPath);
-        if ($folderPathReal === false || strpos($folderPathReal, $baseDir) !== 0) {
+        if (
+            $folderPathReal === false || !self::pathIsWithinRoot($folderPathReal, $baseDir)
+            || ACL::isInternalFolder(substr($folderPathReal, strlen($baseDir)))
+        ) {
             return ["error" => "Folder not found."];
         }
 
@@ -2143,7 +2220,6 @@ class FileModel
             $metaCache[$folderStr] = $meta;
         };
 
-        $safeFileNamePattern = REGEX_FILE_NAME;
         $actor = (string)($_SESSION['username'] ?? '');
         $perms = loadUserPermissions($actor) ?: [];
         $now   = date(DATE_TIME_FORMAT);
@@ -2173,7 +2249,7 @@ class FileModel
                 return $authorizationCache[$key];
             }
             // Nested encrypted folders must retain the same restriction as the extraction root.
-            if (FolderCrypto::isEncryptedOrAncestor($targetFolder)) {
+            if (ACL::isInternalFolder($targetFolder) || FolderCrypto::isEncryptedOrAncestor($targetFolder)) {
                 return $authorizationCache[$key] = false;
             }
             $allowed = match ($action) {
@@ -2188,6 +2264,15 @@ class FileModel
         if (!$authorizeDestination('', 'extract')) {
             return ['error' => 'Forbidden: no extract access to destination folder.'];
         }
+
+        $fullRead = ACL::canRead($actor, $perms, $folderNorm)
+            || ACL::ownsFolderOrAncestor($actor, $perms, $folderNorm);
+        if (!$fullRead && !ACL::hasGrant($actor, $folderNorm, 'read_own')) {
+            return ['error' => 'Forbidden: no view access to this folder.'];
+        }
+        $ownOnly = !$fullRead && !($perms['bypassOwnership'] ?? (defined('DEFAULT_BYPASS_OWNERSHIP')
+            ? DEFAULT_BYPASS_OWNERSHIP : false));
+        $sourceMetadata = $ownOnly ? $getMeta($folderNorm) : [];
 
         // --- Helpers ---
 
@@ -2657,11 +2742,11 @@ class FileModel
         @set_time_limit(0);
 
         foreach ($files as $archiveName) {
-            $rawBase = basename(trim((string)$archiveName));
+            $rawBase = (string)$archiveName;
             if ($rawBase === '') {
                 continue;
             }
-            if (!preg_match($safeFileNamePattern, $rawBase)) {
+            if (!LogicalPathPolicy::isSafeFileName($rawBase)) {
                 $errors[] = "$rawBase has an invalid name.";
                 $allSuccess = false;
                 continue;
@@ -2692,18 +2777,11 @@ class FileModel
                 }
             }
 
-            if (!preg_match($safeFileNamePattern, $archiveBase)) {
+            if (!LogicalPathPolicy::isSafeFileName($archiveBase)) {
                 $errors[] = "$archiveBase has an invalid name.";
                 $allSuccess = false;
                 continue;
             }
-
-            $isRarArchive = str_ends_with(strtolower($archiveBase), '.rar');
-
-            if (isset($processedArchives[$archiveBase])) {
-                continue;
-            }
-            $processedArchives[$archiveBase] = true;
 
             $archivePath = $folderPathReal . DIRECTORY_SEPARATOR . $archiveBase;
             if (!file_exists($archivePath)) {
@@ -2724,6 +2802,20 @@ class FileModel
                     continue;
                 }
             }
+
+            if (
+                is_link($archivePath) || !is_file($archivePath)
+                || ($ownOnly && strcasecmp((string)($sourceMetadata[$archiveBase]['uploader'] ?? ''), $actor) !== 0)
+            ) {
+                $errors[] = 'Forbidden: archive is unavailable or you do not own it.';
+                $allSuccess = false;
+                continue;
+            }
+            if (isset($processedArchives[$archiveBase])) {
+                continue;
+            }
+            $processedArchives[$archiveBase] = true;
+            $isRarArchive = str_ends_with(strtolower($archiveBase), '.rar');
 
             if ($archiveType === 'zip') {
                 $zip = new \ZipArchive();
@@ -2894,368 +2986,395 @@ class FileModel
                 continue;
             }
 
-            // ---- 7z list: safety and size limits + build allow-list (skip dotfiles) ----
-            $listCmd = escapeshellarg($sevenZip) . ' l -slt -bd ' . escapeshellarg($archivePath);
-            $listOut = [];
-            $listCode = 1;
-            @exec($listCmd, $listOut, $listCode);
-            if ($listCode !== 0) {
-                $detail = $sevenZipErrorDetail($listOut);
-                $errors[] = $detail !== ''
-                    ? "Could not open $archiveBase as an archive: $detail."
-                    : "Could not open $archiveBase as an archive.";
-                $allSuccess = false;
-                continue;
-            }
-
-            $unsafe = false;
-            $unsafeReason = '';
-            $skippedSymlinks = 0;
-            $skippedBlocked = 0;
-            $totalUncompressed = 0;
-            $fileCount = 0;
-            $allowedEntries = [];
-            $allowedFiles = [];
-            $expectedSizes = [];
-            $curPath = null;
-            $curIsDir = false;
-            $curSize = 0;
-            $curIsLink = false;
-            $curType = '';
-            $inFileList = false;
-            $seenHeaderPath = false;
-
-            $flushEntry = function () use (
-                &$curPath,
-                &$curIsDir,
-                &$curSize,
-                &$curIsLink,
-                &$allowedEntries,
-                &$allowedFiles,
-                &$expectedSizes,
-                &$curType,
-                &$unsafe,
-                &$unsafeReason,
-                &$skippedSymlinks,
-                &$skippedBlocked,
-                &$totalUncompressed,
-                &$fileCount,
-                $isUnsafeEntryPath,
-                $validEntrySubdirs,
-                $isHiddenDotPath,
-                $SKIP_DOTFILES,
-                $MAX_UNZIP_BYTES,
-                $MAX_UNZIP_FILES,
-                $formatBytes,
-                $isAllowedArchiveFile
-            ) {
-                if ($curPath === null) {
-                    return;
+            $inputWorkspace = null;
+            try {
+                if ($ownOnly) {
+                    $inputWorkspace = self::createArchiveWorkspace($baseDir);
+                    if (
+                        $inputWorkspace === null
+                        || !self::stageOwnedArchive(
+                            $folderPathReal,
+                            $archiveBase,
+                            $sourceMetadata,
+                            $actor,
+                            $inputWorkspace,
+                            $MAX_UNZIP_BYTES
+                        )
+                    ) {
+                        $errors[] = 'Could not prepare authorized archive input.';
+                        $allSuccess = false;
+                        continue;
+                    }
+                    $archivePath = $inputWorkspace . DIRECTORY_SEPARATOR . $archiveBase;
                 }
-                $name = $curPath;
-                $isDir = $curIsDir;
-                $size = $curSize;
-                $type = strtolower(trim((string)$curType));
-                $isLink = $type !== '' ? str_contains($type, 'link') : $curIsLink;
 
+                // ---- 7z list: safety and size limits + build allow-list (skip dotfiles) ----
+                $listCmd = escapeshellarg($sevenZip) . ' l -slt -bd -spd ' . escapeshellarg($archivePath);
+                $listOut = [];
+                $listCode = 1;
+                @exec($listCmd, $listOut, $listCode);
+                if ($listCode !== 0) {
+                    $detail = $sevenZipErrorDetail($listOut);
+                    $errors[] = $detail !== ''
+                        ? "Could not open $archiveBase as an archive: $detail."
+                        : "Could not open $archiveBase as an archive.";
+                    $allSuccess = false;
+                    continue;
+                }
+
+                $unsafe = false;
+                $unsafeReason = '';
+                $skippedSymlinks = 0;
+                $skippedBlocked = 0;
+                $totalUncompressed = 0;
+                $fileCount = 0;
+                $allowedEntries = [];
+                $allowedFiles = [];
+                $expectedSizes = [];
                 $curPath = null;
                 $curIsDir = false;
                 $curSize = 0;
                 $curIsLink = false;
                 $curType = '';
+                $inFileList = false;
+                $seenHeaderPath = false;
 
-                $name = str_replace('\\', '/', $name);
-                if ($name === '' || preg_match('/[\\r\\n]/', $name)) {
-                    $unsafe = true;
-                    if ($unsafeReason === '') {
-                        $unsafeReason = 'Archive contains invalid entry names.';
-                    }
-                    return;
-                }
-                if ($isUnsafeEntryPath($name)) {
-                    $unsafe = true;
-                    if ($unsafeReason === '') {
-                        $unsafeReason = 'Archive contains absolute or traversal paths.';
-                    }
-                    return;
-                }
-                if (!$validEntrySubdirs($name)) {
-                    $unsafe = true;
-                    if ($unsafeReason === '') {
-                        $unsafeReason = 'Archive contains unsupported folder names.';
-                    }
-                    return;
-                }
-                if ($SKIP_DOTFILES && $isHiddenDotPath($name)) {
-                    return; // ignore hidden entries
-                }
-                if ($isLink) {
-                    $skippedSymlinks++;
-                    return;
-                }
-
-                if (!$isDir) {
-                    if (!$isAllowedArchiveFile($name)) {
-                        $skippedBlocked++;
+                $flushEntry = function () use (
+                    &$curPath,
+                    &$curIsDir,
+                    &$curSize,
+                    &$curIsLink,
+                    &$allowedEntries,
+                    &$allowedFiles,
+                    &$expectedSizes,
+                    &$curType,
+                    &$unsafe,
+                    &$unsafeReason,
+                    &$skippedSymlinks,
+                    &$skippedBlocked,
+                    &$totalUncompressed,
+                    &$fileCount,
+                    $isUnsafeEntryPath,
+                    $validEntrySubdirs,
+                    $isHiddenDotPath,
+                    $SKIP_DOTFILES,
+                    $MAX_UNZIP_BYTES,
+                    $MAX_UNZIP_FILES,
+                    $formatBytes,
+                    $isAllowedArchiveFile
+                ) {
+                    if ($curPath === null) {
                         return;
                     }
-                    $fileCount++;
-                    $totalUncompressed += $size;
-                    if ($fileCount > $MAX_UNZIP_FILES) {
-                        $unsafe = true;
-                        if ($unsafeReason === '') {
-                            $unsafeReason = "Archive exceeds file limit ({$fileCount} > {$MAX_UNZIP_FILES}).";
-                        }
-                        return;
-                    }
-                    if ($totalUncompressed > $MAX_UNZIP_BYTES) {
-                        $unsafe = true;
-                        if ($unsafeReason === '') {
-                            $unsafeReason = "Archive exceeds size limit (" . $formatBytes($totalUncompressed) . " > " . $formatBytes($MAX_UNZIP_BYTES) . ").";
-                        }
-                        return;
-                    }
-                    $allowedFiles[] = $name;
-                    $expectedSizes[$name] = $size;
-                }
-                $allowedEntries[] = $name;
-            };
+                    $name = $curPath;
+                    $isDir = $curIsDir;
+                    $size = $curSize;
+                    $type = strtolower(trim((string)$curType));
+                    $isLink = $type !== '' ? str_contains($type, 'link') : $curIsLink;
 
-            foreach ($listOut as $line) {
-                $line = rtrim((string)$line, "\r");
-                if (strpos($line, '----------') === 0) {
-                    $inFileList = true;
                     $curPath = null;
                     $curIsDir = false;
                     $curSize = 0;
                     $curIsLink = false;
-                    continue;
-                }
-                if (!$inFileList && strpos($line, 'Path = ') === 0) {
-                    if (!$seenHeaderPath) {
-                        $seenHeaderPath = true;
+                    $curType = '';
+
+                    $name = str_replace('\\', '/', $name);
+                    if ($name === '' || preg_match('/[\\r\\n]/', $name)) {
+                        $unsafe = true;
+                        if ($unsafeReason === '') {
+                            $unsafeReason = 'Archive contains invalid entry names.';
+                        }
+                        return;
+                    }
+                    if ($isUnsafeEntryPath($name)) {
+                        $unsafe = true;
+                        if ($unsafeReason === '') {
+                            $unsafeReason = 'Archive contains absolute or traversal paths.';
+                        }
+                        return;
+                    }
+                    if (!$validEntrySubdirs($name)) {
+                        $unsafe = true;
+                        if ($unsafeReason === '') {
+                            $unsafeReason = 'Archive contains unsupported folder names.';
+                        }
+                        return;
+                    }
+                    if ($SKIP_DOTFILES && $isHiddenDotPath($name)) {
+                        return; // ignore hidden entries
+                    }
+                    if ($isLink) {
+                        $skippedSymlinks++;
+                        return;
+                    }
+
+                    if (!$isDir) {
+                        if (!$isAllowedArchiveFile($name)) {
+                            $skippedBlocked++;
+                            return;
+                        }
+                        $fileCount++;
+                        $totalUncompressed += $size;
+                        if ($fileCount > $MAX_UNZIP_FILES) {
+                            $unsafe = true;
+                            if ($unsafeReason === '') {
+                                $unsafeReason = "Archive exceeds file limit ({$fileCount} > {$MAX_UNZIP_FILES}).";
+                            }
+                            return;
+                        }
+                        if ($totalUncompressed > $MAX_UNZIP_BYTES) {
+                            $unsafe = true;
+                            if ($unsafeReason === '') {
+                                $unsafeReason = "Archive exceeds size limit (" . $formatBytes($totalUncompressed) . " > " . $formatBytes($MAX_UNZIP_BYTES) . ").";
+                            }
+                            return;
+                        }
+                        $allowedFiles[] = $name;
+                        $expectedSizes[$name] = $size;
+                    }
+                    $allowedEntries[] = $name;
+                };
+
+                foreach ($listOut as $line) {
+                    $line = rtrim((string)$line, "\r");
+                    if (strpos($line, '----------') === 0) {
+                        $inFileList = true;
+                        $curPath = null;
+                        $curIsDir = false;
+                        $curSize = 0;
+                        $curIsLink = false;
                         continue;
                     }
-                    $inFileList = true;
-                }
-                if (!$inFileList) {
-                    continue;
-                }
-                if (strpos($line, 'Path = ') === 0) {
-                    $flushEntry();
-                    $curPath = substr($line, 7);
-                    continue;
-                }
-                if (strpos($line, 'Folder = ') === 0) {
-                    $curIsDir = (trim(substr($line, 9)) === '+');
-                    continue;
-                }
-                if (strpos($line, 'Type = ') === 0) {
-                    $curType = trim(substr($line, 7));
-                    continue;
-                }
-                if (strpos($line, 'Size = ') === 0) {
-                    $curSize = (int)trim(substr($line, 7));
-                    continue;
-                }
-                if (strpos($line, 'Attributes = ') === 0) {
-                    $attr = strtolower(trim(substr($line, 13)));
-                    if ($attr !== '' && $attr[0] === 'l') {
-                        $curIsLink = true;
+                    if (!$inFileList && strpos($line, 'Path = ') === 0) {
+                        if (!$seenHeaderPath) {
+                            $seenHeaderPath = true;
+                            continue;
+                        }
+                        $inFileList = true;
                     }
-                    continue;
-                }
-                if (strpos($line, 'Link = ') === 0) {
-                    $linkTarget = trim(substr($line, 7));
-                    $linkTargetLower = strtolower($linkTarget);
-                    if (
-                        $linkTarget !== ''
-                        && $linkTarget !== '-'
-                        && $linkTargetLower !== 'none'
-                        && $linkTargetLower !== 'false'
-                        && $linkTargetLower !== 'no'
-                        && !ctype_digit($linkTargetLower)
-                    ) {
-                        $curIsLink = true;
+                    if (!$inFileList) {
+                        continue;
                     }
-                    continue;
-                }
-                if (stripos($line, 'Symbolic Link = ') === 0 || stripos($line, 'Symlink = ') === 0) {
-                    $pos = strpos($line, '=');
-                    $linkTarget = ($pos === false) ? '' : trim(substr($line, $pos + 1));
-                    $linkTargetLower = strtolower($linkTarget);
-                    if (
-                        $linkTarget !== ''
-                        && $linkTarget !== '-'
-                        && $linkTargetLower !== 'none'
-                        && $linkTargetLower !== 'false'
-                        && $linkTargetLower !== 'no'
-                        && !ctype_digit($linkTargetLower)
-                    ) {
-                        $curIsLink = true;
+                    if (strpos($line, 'Path = ') === 0) {
+                        $flushEntry();
+                        $curPath = substr($line, 7);
+                        continue;
                     }
-                    continue;
-                }
-            }
-            $flushEntry();
-
-            if ($unsafe) {
-                $reason = $unsafeReason !== '' ? $unsafeReason : 'Archive contains unsafe or oversized contents.';
-                $errors[] = "$archiveBase blocked: {$reason}";
-                $allSuccess = false;
-                continue;
-            }
-
-            if (empty($allowedEntries)) {
-                if ($skippedBlocked > 0) {
-                    $errors[] = "$archiveBase contained only blocked file types.";
-                } elseif ($skippedSymlinks > 0) {
-                    $errors[] = "$archiveBase contained only symlink entries.";
-                } else {
-                    $errors[] = "$archiveBase contained only hidden or unsupported entries.";
-                }
-                $allSuccess = false;
-                continue;
-            }
-
-            $workDir = rtrim(self::metaRoot(), '/\\') . DIRECTORY_SEPARATOR . 'ziptmp';
-            if (!is_dir($workDir)) {
-                @mkdir($workDir, 0775, true);
-            }
-            if (!is_dir($workDir) || !is_writable($workDir)) {
-                $errors[] = "Archive temp dir not writable: " . $workDir;
-                $allSuccess = false;
-                continue;
-            }
-
-            $workspace = self::createArchiveWorkspace($baseDir);
-            if ($workspace === null) {
-                $errors[] = "Failed to prepare a private extraction workspace for $archiveBase.";
-                $allSuccess = false;
-                continue;
-            }
-
-            $unar = $isRarArchive ? $findUnar() : null;
-            $usedUnar = false;
-            $extractCode = 0;
-            $extractDetail = '';
-            $extractRoot = $workspace;
-
-            if ($unar) {
-                $usedUnar = true;
-                $unarOut = [];
-                $unarCode = 1;
-                $unarCmd = escapeshellarg($unar) . ' -o ' . escapeshellarg($workspace) . ' ' . escapeshellarg($archivePath);
-                @exec($unarCmd, $unarOut, $unarCode);
-                if ($unarCode !== 0) {
-                    $detail = $unarErrorDetail($unarOut);
-                    $errors[] = $detail !== ''
-                        ? "Failed to extract $archiveBase: $detail"
-                        : "Failed to extract $archiveBase.";
-                    $allSuccess = false;
-                    self::removeArchiveWorkspace($workspace);
-                    continue;
-                }
-
-                $entries = array_values(array_diff(@scandir($workspace) ?: [], ['.', '..']));
-                if (count($entries) === 1) {
-                    $single = $workspace . DIRECTORY_SEPARATOR . $entries[0];
-                    clearstatcache(true, $single);
-                    if (!is_link($single) && is_dir($single)) {
-                        $singleReal = realpath($single);
-                        $workspaceReal = realpath($workspace);
+                    if (strpos($line, 'Folder = ') === 0) {
+                        $curIsDir = (trim(substr($line, 9)) === '+');
+                        continue;
+                    }
+                    if (strpos($line, 'Type = ') === 0) {
+                        $curType = trim(substr($line, 7));
+                        continue;
+                    }
+                    if (strpos($line, 'Size = ') === 0) {
+                        $curSize = (int)trim(substr($line, 7));
+                        continue;
+                    }
+                    if (strpos($line, 'Attributes = ') === 0) {
+                        $attr = strtolower(trim(substr($line, 13)));
+                        if ($attr !== '' && $attr[0] === 'l') {
+                            $curIsLink = true;
+                        }
+                        continue;
+                    }
+                    if (strpos($line, 'Link = ') === 0) {
+                        $linkTarget = trim(substr($line, 7));
+                        $linkTargetLower = strtolower($linkTarget);
                         if (
-                            $singleReal !== false
-                            && $workspaceReal !== false
-                            && self::pathIsWithinRoot($singleReal, $workspaceReal)
+                            $linkTarget !== ''
+                            && $linkTarget !== '-'
+                            && $linkTargetLower !== 'none'
+                            && $linkTargetLower !== 'false'
+                            && $linkTargetLower !== 'no'
+                            && !ctype_digit($linkTargetLower)
                         ) {
-                            $extractRoot = $singleReal;
+                            $curIsLink = true;
+                        }
+                        continue;
+                    }
+                    if (stripos($line, 'Symbolic Link = ') === 0 || stripos($line, 'Symlink = ') === 0) {
+                        $pos = strpos($line, '=');
+                        $linkTarget = ($pos === false) ? '' : trim(substr($line, $pos + 1));
+                        $linkTargetLower = strtolower($linkTarget);
+                        if (
+                            $linkTarget !== ''
+                            && $linkTarget !== '-'
+                            && $linkTargetLower !== 'none'
+                            && $linkTargetLower !== 'false'
+                            && $linkTargetLower !== 'no'
+                            && !ctype_digit($linkTargetLower)
+                        ) {
+                            $curIsLink = true;
+                        }
+                        continue;
+                    }
+                }
+                $flushEntry();
+
+                if ($unsafe) {
+                    $reason = $unsafeReason !== '' ? $unsafeReason : 'Archive contains unsafe or oversized contents.';
+                    $errors[] = "$archiveBase blocked: {$reason}";
+                    $allSuccess = false;
+                    continue;
+                }
+
+                if (empty($allowedEntries)) {
+                    if ($skippedBlocked > 0) {
+                        $errors[] = "$archiveBase contained only blocked file types.";
+                    } elseif ($skippedSymlinks > 0) {
+                        $errors[] = "$archiveBase contained only symlink entries.";
+                    } else {
+                        $errors[] = "$archiveBase contained only hidden or unsupported entries.";
+                    }
+                    $allSuccess = false;
+                    continue;
+                }
+
+                $workDir = rtrim(self::metaRoot(), '/\\') . DIRECTORY_SEPARATOR . 'ziptmp';
+                if (!is_dir($workDir)) {
+                    @mkdir($workDir, 0775, true);
+                }
+                if (!is_dir($workDir) || !is_writable($workDir)) {
+                    $errors[] = "Archive temp dir not writable: " . $workDir;
+                    $allSuccess = false;
+                    continue;
+                }
+
+                $workspace = self::createArchiveWorkspace($baseDir);
+                if ($workspace === null) {
+                    $errors[] = "Failed to prepare a private extraction workspace for $archiveBase.";
+                    $allSuccess = false;
+                    continue;
+                }
+
+                $unar = $isRarArchive ? $findUnar() : null;
+                $usedUnar = false;
+                $extractCode = 0;
+                $extractDetail = '';
+                $extractRoot = $workspace;
+
+                if ($unar) {
+                    $usedUnar = true;
+                    $unarOut = [];
+                    $unarCode = 1;
+                    $unarCmd = escapeshellarg($unar) . ' -o ' . escapeshellarg($workspace) . ' ' . escapeshellarg($archivePath);
+                    @exec($unarCmd, $unarOut, $unarCode);
+                    if ($unarCode !== 0) {
+                        $detail = $unarErrorDetail($unarOut);
+                        $errors[] = $detail !== ''
+                            ? "Failed to extract $archiveBase: $detail"
+                            : "Failed to extract $archiveBase.";
+                        $allSuccess = false;
+                        self::removeArchiveWorkspace($workspace);
+                        continue;
+                    }
+
+                    $entries = array_values(array_diff(@scandir($workspace) ?: [], ['.', '..']));
+                    if (count($entries) === 1) {
+                        $single = $workspace . DIRECTORY_SEPARATOR . $entries[0];
+                        clearstatcache(true, $single);
+                        if (!is_link($single) && is_dir($single)) {
+                            $singleReal = realpath($single);
+                            $workspaceReal = realpath($workspace);
+                            if (
+                                $singleReal !== false
+                                && $workspaceReal !== false
+                                && self::pathIsWithinRoot($singleReal, $workspaceReal)
+                            ) {
+                                $extractRoot = $singleReal;
+                            }
                         }
                     }
-                }
-            } else {
-                $listFile = tempnam($workDir, '7zlist-');
-                if ($listFile === false) {
-                    $errors[] = "Failed to prepare archive extract list for $archiveBase.";
-                    $allSuccess = false;
-                    self::removeArchiveWorkspace($workspace);
-                    continue;
-                }
-                $extractEntries = $allowedFiles ?: $allowedEntries;
-                if (file_put_contents($listFile, implode("\n", $extractEntries) . "\n", LOCK_EX) === false) {
+                } else {
+                    $listFile = tempnam($workDir, '7zlist-');
+                    if ($listFile === false) {
+                        $errors[] = "Failed to prepare archive extract list for $archiveBase.";
+                        $allSuccess = false;
+                        self::removeArchiveWorkspace($workspace);
+                        continue;
+                    }
+                    $extractEntries = $allowedFiles ?: $allowedEntries;
+                    if (file_put_contents($listFile, implode("\n", $extractEntries) . "\n", LOCK_EX) === false) {
+                        @unlink($listFile);
+                        $errors[] = "Failed to write archive extract list for $archiveBase.";
+                        $allSuccess = false;
+                        self::removeArchiveWorkspace($workspace);
+                        continue;
+                    }
+
+                    $outDirArg = '-o' . $workspace;
+                    $extractCmd = escapeshellarg($sevenZip) . ' x -y -aoa -bd -spd ' . escapeshellarg($outDirArg) . ' ' . escapeshellarg($archivePath) . ' ' . escapeshellarg('-i@' . $listFile);
+                    $extractOut = [];
+                    $extractCode = 1;
+                    @exec($extractCmd, $extractOut, $extractCode);
                     @unlink($listFile);
-                    $errors[] = "Failed to write archive extract list for $archiveBase.";
+
+                    if ($extractCode !== 0) {
+                        $detail = $sevenZipErrorDetail($extractOut);
+                        $extractDetail = $detail !== '' ? $detail : 'Archive extracted with warnings.';
+                    }
+                }
+
+                if ($isRarArchive) {
+                    $sizeMismatches = $detectSizeMismatches($extractRoot, $workspace, $expectedSizes);
+                    if (!empty($sizeMismatches)) {
+                        $count = count($sizeMismatches);
+                        $suffix = $usedUnar ? '' : ' Install unar for RAR archives.';
+                        $errors[] = "Failed to extract $archiveBase: {$count} file" . ($count === 1 ? '' : 's') . " extracted with incorrect sizes.{$suffix}";
+                        $allSuccess = false;
+                        self::removeArchiveWorkspace($workspace);
+                        continue;
+                    }
+                }
+
+                $keptFiles = $pruneExtractedFiles(
+                    $extractRoot,
+                    $workspace,
+                    $allowedFiles,
+                    $expectedSizes,
+                    $archiveBase,
+                    $extractCode !== 0,
+                    false
+                );
+                $placement = self::placeArchiveFiles(
+                    $extractRoot,
+                    $workspace,
+                    $folderPathReal,
+                    $allowedEntries,
+                    $keptFiles,
+                    $authorizeDestination,
+                    $createdDirectories
+                );
+                self::removeArchiveWorkspace($workspace);
+
+                if (!empty($placement['failed'])) {
+                    $count = count($placement['failed']);
+                    $errors[] = "$archiveBase: refused {$count} unauthorized, unsafe or invalid destination path" . ($count === 1 ? '' : 's') . ".";
                     $allSuccess = false;
-                    self::removeArchiveWorkspace($workspace);
+                }
+
+                $extractedCount = $stampExtractedFiles($placement['placed']);
+                if ($extractedCount === 0) {
+                    $reason = $extractDetail !== '' ? $extractDetail : 'no valid files could be extracted.';
+                    $errors[] = "Failed to extract $archiveBase: $reason";
+                    $allSuccess = false;
                     continue;
                 }
-
-                $outDirArg = '-o' . $workspace;
-                $extractCmd = escapeshellarg($sevenZip) . ' x -y -aoa -bd ' . escapeshellarg($outDirArg) . ' ' . escapeshellarg($archivePath) . ' ' . escapeshellarg('-i@' . $listFile);
-                $extractOut = [];
-                $extractCode = 1;
-                @exec($extractCmd, $extractOut, $extractCode);
-                @unlink($listFile);
-
-                if ($extractCode !== 0) {
-                    $detail = $sevenZipErrorDetail($extractOut);
-                    $extractDetail = $detail !== '' ? $detail : 'Archive extracted with warnings.';
+                if ($skippedSymlinks > 0) {
+                    $warnings[] = "$archiveBase: skipped {$skippedSymlinks} symlink entr" . ($skippedSymlinks === 1 ? 'y' : 'ies') . ".";
                 }
-            }
-
-            if ($isRarArchive) {
-                $sizeMismatches = $detectSizeMismatches($extractRoot, $workspace, $expectedSizes);
-                if (!empty($sizeMismatches)) {
-                    $count = count($sizeMismatches);
-                    $suffix = $usedUnar ? '' : ' Install unar for RAR archives.';
-                    $errors[] = "Failed to extract $archiveBase: {$count} file" . ($count === 1 ? '' : 's') . " extracted with incorrect sizes.{$suffix}";
-                    $allSuccess = false;
-                    self::removeArchiveWorkspace($workspace);
-                    continue;
+                if ($skippedBlocked > 0) {
+                    $warnings[] = "$archiveBase: skipped {$skippedBlocked} blocked file type" . ($skippedBlocked === 1 ? '' : 's') . ".";
                 }
-            }
-
-            $keptFiles = $pruneExtractedFiles(
-                $extractRoot,
-                $workspace,
-                $allowedFiles,
-                $expectedSizes,
-                $archiveBase,
-                $extractCode !== 0,
-                false
-            );
-            $placement = self::placeArchiveFiles(
-                $extractRoot,
-                $workspace,
-                $folderPathReal,
-                $allowedEntries,
-                $keptFiles,
-                $authorizeDestination,
-                $createdDirectories
-            );
-            self::removeArchiveWorkspace($workspace);
-
-            if (!empty($placement['failed'])) {
-                $count = count($placement['failed']);
-                $errors[] = "$archiveBase: refused {$count} unauthorized, unsafe or invalid destination path" . ($count === 1 ? '' : 's') . ".";
-                $allSuccess = false;
-            }
-
-            $extractedCount = $stampExtractedFiles($placement['placed']);
-            if ($extractedCount === 0) {
-                $reason = $extractDetail !== '' ? $extractDetail : 'no valid files could be extracted.';
-                $errors[] = "Failed to extract $archiveBase: $reason";
-                $allSuccess = false;
-                continue;
-            }
-            if ($skippedSymlinks > 0) {
-                $warnings[] = "$archiveBase: skipped {$skippedSymlinks} symlink entr" . ($skippedSymlinks === 1 ? 'y' : 'ies') . ".";
-            }
-            if ($skippedBlocked > 0) {
-                $warnings[] = "$archiveBase: skipped {$skippedBlocked} blocked file type" . ($skippedBlocked === 1 ? '' : 's') . ".";
-            }
-            if (!$usedUnar && $extractDetail !== '') {
-                $warnings[] = "$archiveBase: " . $extractDetail;
+                if (!$usedUnar && $extractDetail !== '') {
+                    $warnings[] = "$archiveBase: " . $extractDetail;
+                }
+            } finally {
+                if ($inputWorkspace !== null) {
+                    self::removeArchiveWorkspace($inputWorkspace);
+                }
             }
         }
 
@@ -3316,8 +3435,8 @@ class FileModel
                 continue;
             }
 
-            $file = basename(trim((string)($record['file'] ?? '')));
-            if ($file === '' || !preg_match(REGEX_FILE_NAME, $file)) {
+            $file = (string)($record['file'] ?? '');
+            if (!LogicalPathPolicy::isSafeFileName($file)) {
                 continue;
             }
 
@@ -3366,8 +3485,7 @@ class FileModel
             return ['error' => 'Invalid folder name.'];
         }
 
-        $file = basename(trim($file));
-        if (!preg_match(REGEX_FILE_NAME, $file)) {
+        if (!LogicalPathPolicy::isSafeFileName($file)) {
             return ['error' => 'Invalid file name.'];
         }
 
@@ -3536,7 +3654,7 @@ class FileModel
         if (
             $creator === '' || !preg_match(REGEX_USER, $creator)
             || !LogicalPathPolicy::isSafeFolder($folder)
-            || !preg_match(REGEX_FILE_NAME, $file) || basename($file) !== $file
+            || !LogicalPathPolicy::isSafeFileName($file)
         ) {
             return false;
         }
@@ -3565,7 +3683,7 @@ class FileModel
             }
 
             foreach ($targets as [$path, $name]) {
-                if (FolderCrypto::isEncryptedOrAncestor($path)) {
+                if (ACL::isInternalFolder($path) || FolderCrypto::isEncryptedOrAncestor($path)) {
                     return false;
                 }
                 $owns = ACL::hasGrant($creator, $path, 'owners');
@@ -3613,9 +3731,9 @@ class FileModel
     public static function shareRecordMatchesCurrentFile(array $record): bool
     {
         $folder = (string)($record['folder'] ?? '');
-        $file = basename(trim((string)($record['file'] ?? '')));
+        $file = (string)($record['file'] ?? '');
         $expectedId = strtolower(trim((string)($record['fileInstanceId'] ?? '')));
-        if ($file === '' || preg_match('/^[a-f0-9]{32}$/', $expectedId) !== 1) {
+        if (!LogicalPathPolicy::isSafeFileName($file) || preg_match('/^[a-f0-9]{32}$/', $expectedId) !== 1) {
             return false;
         }
 
@@ -3749,8 +3867,7 @@ class FileModel
             return ["error" => "Invalid folder name."];
         }
         // Validate file name.
-        $file = basename(trim($file));
-        if (!preg_match(REGEX_FILE_NAME, $file)) {
+        if (!LogicalPathPolicy::isSafeFileName($file)) {
             return ["error" => "Invalid file name."];
         }
 
@@ -4251,11 +4368,10 @@ class FileModel
     {
         // Validate the file name and folder
         $folder = trim($folder) ?: 'root';
-        $file   = basename(trim($file));
         if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
             return ["error" => "Invalid folder name."];
         }
-        if (!preg_match(REGEX_FILE_NAME, $file)) {
+        if (!LogicalPathPolicy::isSafeFileName($file)) {
             return ["error" => "Invalid file name."];
         }
 
@@ -4383,7 +4499,7 @@ class FileModel
         }
 
         // Validate folder.
-        if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
+        if (ACL::isInternalFolder($folder) || ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder))) {
             return ["error" => "Invalid folder name."];
         }
 
@@ -4397,6 +4513,9 @@ class FileModel
                 return ["error" => "Directory not found."];
             }
             if (!self::pathIsWithinRoot($realDirectory, $localRoot)) {
+                return ["error" => "Invalid folder path."];
+            }
+            if (ACL::isInternalFolder(substr($realDirectory, strlen($localRoot)))) {
                 return ["error" => "Invalid folder path."];
             }
             $directory = $realDirectory;
@@ -4477,6 +4596,9 @@ class FileModel
             if ($localRoot !== null) {
                 $realFilePath = realpath($filePath);
                 if ($realFilePath === false || !self::pathIsWithinRoot($realFilePath, $localRoot)) {
+                    continue;
+                }
+                if (ACL::isInternalFolder(substr(dirname($realFilePath), strlen($localRoot)))) {
                     continue;
                 }
                 $filePath = $realFilePath;
@@ -4749,7 +4871,6 @@ class FileModel
     public static function createFile(string $folder, string $filename, string $uploader): array
     {
         // 1) basic validation
-        $filename = basename(trim($filename));
         if (!UploadNamePolicy::isAllowedForWrite($filename)) {
             return ['success' => false, 'error' => 'Invalid filename', 'code' => 400];
         }

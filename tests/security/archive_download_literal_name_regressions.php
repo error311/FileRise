@@ -98,6 +98,38 @@ try {
         }
     }
 
+    $quoted = 'Draft "A".txt';
+    file_put_contents($uploads . '/shared/' . $quoted, 'Draft text');
+    foreach (['7z', 'zip'] as $format) {
+        file_put_contents($jobPath, json_encode([
+            'status' => 'queued',
+            'folder' => 'shared',
+            'files' => [$quoted],
+            'format' => $format,
+        ], JSON_THROW_ON_ERROR));
+        $process = proc_open([PHP_BINARY, '-d', 'session.save_path=' . $sessions, $worker, $token], [
+            1 => ['file', '/dev/null', 'w'],
+            2 => ['file', '/dev/null', 'w'],
+        ], $pipes, dirname(__DIR__, 2), $env);
+        if (!is_resource($process) || proc_close($process) !== 0) {
+            archiveLiteralFail('could not run filename compatibility check');
+        }
+        $job = json_decode(file_get_contents($jobPath), true, 512, JSON_THROW_ON_ERROR);
+        if ($format === '7z') {
+            if (($job['status'] ?? '') !== 'error' || !str_contains($job['error'] ?? '', 'Choose ZIP')) {
+                archiveLiteralFail('7z should explain how to download a filename containing quotes');
+            }
+            continue;
+        }
+        $zip = new ZipArchive();
+        if (
+            ($job['status'] ?? '') !== 'done' || $zip->open($job['zipPath']) !== true
+            || $zip->getFromName($quoted) !== 'Draft text'
+        ) {
+            archiveLiteralFail('ZIP should preserve the original filename and content');
+        }
+        $zip->close();
+    }
     fwrite(STDOUT, "Archive literal-name regressions passed\n");
 } finally {
     archiveLiteralRemove($tmp);

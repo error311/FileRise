@@ -104,6 +104,14 @@ require_once $baseDir . '/src/FileRise/Domain/FileModel.php';
 $errors = [];
 
 try {
+    foreach (['trash', 'TRASH/items', 'profile_pics', 'docs/trash', 'docs/profile_pics', 'root'] as $folder) {
+        $reserved = in_array($folder, ['trash', 'TRASH/items', 'profile_pics'], true);
+        trashRestoreFailIf(
+            \FileRise\Support\ACL::isInternalFolder($folder) !== $reserved,
+            'Reserved folder classification must be relative to the storage root.',
+            $errors
+        );
+    }
     $safe = \FileRise\Domain\FileModel::restoreFiles(['safe-trash.txt']);
     trashRestoreFailIf(
         !isset($safe['success']) || $safe['success'] === false,

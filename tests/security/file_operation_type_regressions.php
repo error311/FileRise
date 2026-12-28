@@ -81,6 +81,28 @@ require_once $baseDir . '/src/FileRise/Domain/FileModel.php';
 $errors = [];
 
 try {
+    if (DIRECTORY_SEPARATOR !== '\\') {
+        $dir = $uploadDir . 'shared/';
+        foreach ([' leading.txt', 'trailing.txt '] as $name) {
+            $plain = trim($name);
+            file_put_contents($dir . $plain, 'ordinary');
+            file_put_contents($dir . $name, 'padded');
+            $info = \FileRise\Domain\FileModel::getDownloadInfo('shared', $name);
+            fileTypeFailIf(
+                ($info['filePath'] ?? '') !== realpath($dir . $name) || file_get_contents($dir . $plain) !== 'ordinary',
+                'Download must preserve the exact existing filename',
+                $errors
+            );
+            $result = \FileRise\Domain\FileModel::renameFile('shared', $name, 'fixed-' . $plain);
+            fileTypeFailIf(
+                empty($result['success']) || file_get_contents($dir . 'fixed-' . $plain) !== 'padded'
+                || file_get_contents($dir . $plain) !== 'ordinary'
+                || !isset(\FileRise\Domain\FileModel::getDownloadInfo('shared', $name)['error']),
+                'Rename must preserve the ordinary neighbor and reject the missing former name',
+                $errors
+            );
+        }
+    }
     $copyDirectory = \FileRise\Domain\FileModel::copyFiles(
         'shared',
         'destination',

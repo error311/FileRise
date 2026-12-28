@@ -208,105 +208,70 @@ class ACL
 
     public static function migrateSubtree(string $source, string $target): array
     {
-        // PHP <8 polyfill
-        if (!function_exists('str_starts_with')) {
-            function str_starts_with(string $h, string $n): bool
-            {
-                return $n === '' || strncmp($h, $n, strlen($n)) === 0;
-            }
-        }
-
         $src = self::normalizeFolder($source);
         $dst = self::normalizeFolder($target);
-        if ($src === 'root') {
-            return ['changed' => false, 'moved' => 0];
+        $unchanged = ['changed' => false, 'moved' => 0];
+        if ($src === 'root' || $src === $dst) {
+            return $unchanged;
         }
 
-        $file = self::path(); // e.g. META_DIR/folder_acl.json
-        $raw  = @file_get_contents($file);
-        $map  = is_string($raw) ? json_decode($raw, true) : [];
-        if (!is_array($map)) {
-            $map = [];
+        $path = self::path();
+        if (!is_file($path)) {
+            return $unchanged;
         }
 
-        $prefix = $src;
-        $needle = $src . '/';
-
-        $new = $map;
-        $changed = false;
-        $moved = 0;
-
-        foreach ($map as $key => $entry) {
-            $isMatch = ($key === $prefix) || str_starts_with($key . '/', $needle);
-            if (!$isMatch) {
-                continue;
+        $handle = @fopen($path, 'r+b');
+        if ($handle === false) {
+            throw new RuntimeException('Cannot open ACL storage');
+        }
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                throw new RuntimeException('Cannot lock ACL storage');
+            }
+            $raw = stream_get_contents($handle);
+            $map = is_string($raw) ? json_decode($raw, true) : null;
+            if (!is_array($map) || !is_array($map['folders'] ?? null)) {
+                return $unchanged;
             }
 
-            unset($new[$key]);
-
-            $suffix = substr($key, strlen($prefix)); // '' or '/sub/...'
-            $newKey = ($dst === 'root') ? ltrim($suffix, '/\\') : rtrim($dst, '/\\') . $suffix;
-
-            // keep only known buckets (defensive)
-            if (is_array($entry)) {
-                $clean = [];
-                foreach (self::BUCKETS as $b) {
-                    if (array_key_exists($b, $entry)) {
-                        $clean[$b] = $entry[$b];
-                    }
+            // Only the folders map contains path keys. Preserve entire records and other sections.
+            $folders = $map['folders'];
+            $moved = [];
+            foreach ($map['folders'] as $key => $entry) {
+                $key = (string)$key;
+                if ($key !== $src && !str_starts_with($key, $src . '/')) {
+                    continue;
                 }
-                if (array_key_exists('inherit', $entry)) {
-                    $clean['inherit'] = $entry['inherit'];
-                }
-                if (array_key_exists('explicit', $entry)) {
-                    $clean['explicit'] = $entry['explicit'];
-                }
-                $entry = $clean ?: $entry;
+                unset($folders[$key]);
+                $suffix = substr($key, strlen($src));
+                $newKey = $dst === 'root' ? ltrim($suffix, '/') : $dst . $suffix;
+                $moved[$newKey] = $entry;
+            }
+            if (!$moved) {
+                return $unchanged;
             }
 
-            // overwrite any existing entry at destination path (safer than union)
-            $new[$newKey] = $entry;
-            $changed = true;
-            $moved++;
-        }
-
-        if ($changed) {
-            @file_put_contents($file, json_encode($new, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
-            @chmod($file, 0664);
-            self::$cache = $new; // keep in-process cache fresh if you use it
+            $map['folders'] = array_replace($folders, $moved);
+            $encoded = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+            if (
+                !rewind($handle) || fwrite($handle, $encoded) !== strlen($encoded)
+                || !ftruncate($handle, strlen($encoded)) || !fflush($handle)
+            ) {
+                throw new RuntimeException('Cannot update ACL storage');
+            }
+            self::$cache = $map;
             self::resetMemo();
+            return ['changed' => true, 'moved' => count($moved)];
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
-
-        return ['changed' => $changed, 'moved' => $moved];
     }
 
     /** Re-key explicit ACL entries for an entire subtree: old/... → new/... */
     public static function renameTree(string $oldFolder, string $newFolder): void
     {
-        $old = self::normalizeFolder($oldFolder);
-        $new = self::normalizeFolder($newFolder);
-        if ($old === '' || $old === 'root') {
-            return; // nothing to re-key for root
-        }
-
-        $acl = self::$cache ?? self::loadFresh();
-        if (!isset($acl['folders']) || !is_array($acl['folders'])) {
-            return;
-        }
-
-        $rebased = [];
-        foreach ($acl['folders'] as $k => $rec) {
-            if ($k === $old || strpos($k, $old . '/') === 0) {
-                $suffix = substr($k, strlen($old));
-                $suffix = ltrim((string)$suffix, '/');
-                $newKey = $new . ($suffix !== '' ? '/' . $suffix : '');
-                $rebased[$newKey] = $rec;
-            } else {
-                $rebased[$k] = $rec;
-            }
-        }
-        $acl['folders'] = $rebased;
-        self::save($acl);
+        self::migrateSubtree($oldFolder, $newFolder);
     }
 
     /** Remove explicit ACL entries for a folder subtree. */
@@ -1015,10 +980,17 @@ class ACL
             || (bool)($perms['canShare'] ?? (defined('DEFAULT_CAN_SHARE') ? DEFAULT_CAN_SHARE : true));
     }
 
+    /** Reserved directories are relative to the active storage root. */
+    public static function isInternalFolder(string $folder): bool
+    {
+        $first = explode('/', self::normalizeFolder($folder), 2)[0];
+        return in_array(strtolower($first), FS::SKIP(), true);
+    }
+
     public static function hasGrant(string $user, string $folder, string $cap): bool
     {
         $folder = self::normalizeFolder($folder);
-        if (!LogicalPathPolicy::isSafeFolder($folder)) {
+        if (self::isInternalFolder($folder) || !LogicalPathPolicy::isSafeFolder($folder)) {
             return false;
         }
         $capKey = ($cap === 'owner') ? 'owners' : $cap;

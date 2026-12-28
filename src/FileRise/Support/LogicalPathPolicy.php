@@ -8,6 +8,30 @@ final class LogicalPathPolicy
 {
     private const MAX_DECODE_PASSES = 3;
 
+    public const SEVEN_ZIP_QUOTE_ERROR = '7z downloads cannot include filenames with double quotes. Choose ZIP instead.';
+
+    public static function fileNameError($name, string $fallback = 'Invalid file name.'): string
+    {
+        if (is_string($name) && $name !== trim($name, ' ')) {
+            return 'File names cannot start or end with spaces for this operation. Rename the file and try again.';
+        }
+        return $fallback;
+    }
+
+    /** A file selection must identify the same metadata key and storage object. */
+    public static function isSafeFileName(string $name): bool
+    {
+        return $name === trim($name) && self::isExistingFileName($name);
+    }
+
+    /** Existing local files may have outer spaces. Verify the literal entry before opening it. */
+    public static function isExistingFileName(string $name): bool
+    {
+        $base = trim($name, ' ');
+        return $base !== '' && $base !== '.' && $base !== '..'
+            && preg_match(REGEX_FILE_NAME, $name) === 1;
+    }
+
     public static function isSafeFolder(string $folder): bool
     {
         $folder = trim($folder);

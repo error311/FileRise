@@ -122,12 +122,21 @@ try {
     }
 
     // Collect files (only regular files)
+    if (\FileRise\Support\ACL::isInternalFolder(substr($folderPathReal, strlen($baseDir)))) {
+        throw new RuntimeException('Invalid archive folder.');
+    }
     $filesToZip = [];
     foreach ($names as $nm) {
-        $bn = basename(trim((string)$nm));
-        if (!preg_match(REGEX_FILE_NAME, $bn)) continue;
+        if (!is_string($nm) || !\FileRise\Support\LogicalPathPolicy::isSafeFileName($nm)) {
+            throw new RuntimeException('Invalid archive selection.');
+        }
+        // 7-Zip interprets double quotes in list files. ZIP uses literal paths through ZipArchive.
+        if ($format === '7z' && str_contains($nm, '"')) {
+            throw new RuntimeException(\FileRise\Support\LogicalPathPolicy::SEVEN_ZIP_QUOTE_ERROR);
+        }
+        $bn = $nm;
         $fp = $folderPathReal . DIRECTORY_SEPARATOR . $bn;
-        if (is_file($fp)) $filesToZip[] = $fp;
+        if (is_file($fp) && !is_link($fp)) $filesToZip[] = $fp;
     }
     if (!$filesToZip) throw new RuntimeException('No valid files to archive.');
 

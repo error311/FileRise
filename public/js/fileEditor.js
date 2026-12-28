@@ -817,9 +817,13 @@ export async function editFile(fileName, folder, sourceId = '', sizeBytes = null
       Promise.race([modePromise, timeout]).then(() => {
         if (canceled) return;
 
+        const saveBtn = modal.querySelector("#saveBtn");
+        saveBtn.disabled = false;
+        saveBtn.addEventListener("click", () => saveFile(fileName, folderUsed, sid));
+
         if (!window.CodeMirror) {
-          // Core not present: keep plain <textarea>; enable Save and bail gracefully
-          document.getElementById("saveBtn").disabled = false;
+          // Keep the plain textarea available when CodeMirror is unavailable.
+          window.currentEditor = null;
           observeModalResize(modal);
           return;
         }
@@ -859,13 +863,6 @@ export async function editFile(fileName, folder, sourceId = '', sizeBytes = null
           cm.refresh();
         });
 
-        // Save
-        const saveBtn = document.getElementById("saveBtn");
-        saveBtn.disabled = false;
-        saveBtn.addEventListener("click", function () {
-          saveFile(fileName, folderUsed, sid);
-        });
-
         // Theme switch
         function updateEditorTheme() {
           const isDark = document.body.classList.contains("dark-mode");
@@ -896,12 +893,14 @@ export async function editFile(fileName, folder, sourceId = '', sizeBytes = null
 }
 
 export function saveFile(fileName, folder, sourceId = '') {
+  const modal = document.getElementById("editorContainer");
   const editor = window.currentEditor;
-  if (!editor) {
+  const textarea = modal?.querySelector("#fileEditor");
+  if (!modal || (!editor && !textarea)) {
     console.error("Editor not found!");
     return;
   }
-  const saveBtn = document.getElementById("saveBtn");
+  const saveBtn = modal.querySelector("#saveBtn");
   const setSavingState = (busy) => {
     if (!saveBtn) return;
     if (busy) {
@@ -927,15 +926,16 @@ export function saveFile(fileName, folder, sourceId = '') {
   const sid = normalizeSourceId(sourceId)
     || normalizeSourceId(window.currentEditorSourceId)
     || normalizeSourceId(resolveActiveSourceId());
+  const readContent = () => editor ? editor.getValue() : textarea.value;
   const fileDataObj = {
     fileName: fileName,
-    content: editor.getValue(),
+    content: readContent(),
     folder: folderUsed
   };
   if (sid) {
     fileDataObj.sourceId = sid;
   }
-  fetch("/api/file/saveFile.php", {
+  return fetch("/api/file/saveFile.php", {
     method: "POST",
     credentials: "include",
     headers: {
@@ -944,13 +944,27 @@ export function saveFile(fileName, folder, sourceId = '') {
     },
     body: JSON.stringify(fileDataObj)
   })
-    .then(response => response.json())
-    .then(result => {
-      showToast(result.success || result.error);
-      document.getElementById("editorContainer")?.remove();
+    .then(async response => {
+      const result = await response.json();
+      if (!response.ok || !result?.success || result.error) {
+        showToast(result?.error || t('file_edit_save_failed'), 'error', 6500);
+        return;
+      }
+      if (document.getElementById("editorContainer") !== modal) return;
+      if (readContent() !== fileDataObj.content) {
+        showToast(t('file_edit_newer_changes'), 'info', 6500);
+        return;
+      }
+      showToast(result.success);
+      window.currentEditor = null;
+      window.currentEditorSourceId = '';
+      modal.remove();
       loadFileList(folderUsed);
     })
-    .catch(error => console.error("Error saving file:", error))
+    .catch(error => {
+      console.error("Error saving file:", error);
+      showToast(t('file_edit_save_failed'), 'error', 6500);
+    })
     .finally(() => {
       if (saveBtn) delete saveBtn.dataset.busy;
       setSavingState(false);

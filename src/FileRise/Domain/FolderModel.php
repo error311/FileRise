@@ -1183,7 +1183,10 @@ class FolderModel
 
         if ($isLocal) {
             $real = realpath($dir);
-            if ($real === false || !self::isPathInsideOrSame($base, $real)) {
+            if (
+                $real === false || !self::isPathInsideOrSame($base, $real)
+                || ACL::isInternalFolder(substr($real, strlen($base)))
+            ) {
                 return [null, $relative, "Invalid folder path."];
             }
             return [$real, $relative, null];
@@ -1228,7 +1231,10 @@ class FolderModel
 
         if ($isLocal) {
             $real = realpath($dir);
-            if ($real === false || !self::isPathInsideOrSame($base, $real)) {
+            if (
+                $real === false || !self::isPathInsideOrSame($base, $real)
+                || ACL::isInternalFolder(substr($real, strlen($base)))
+            ) {
                 return [null, $relative, "Invalid folder path."];
             }
             return [$real, $relative, null];
@@ -1399,7 +1405,7 @@ class FolderModel
         if ($sourceFolder === '' || $sourceFolder === 'root') {
             return ['error' => 'Invalid source folder.'];
         }
-        if ($targetFolder === '' || $targetFolder === 'root') {
+        if ($targetFolder === '' || $targetFolder === 'root' || ACL::isInternalFolder($targetFolder)) {
             return ['error' => 'Invalid destination folder.'];
         }
 
@@ -1598,6 +1604,9 @@ class FolderModel
 
         // ACL key for new folder
         $newKey = ($parent === 'root') ? $folderName : ($parent . '/' . $folderName);
+        if (ACL::isInternalFolder($newKey)) {
+            return ['success' => false, 'error' => 'Reserved folder name.'];
+        }
 
         // -------- Compose filesystem paths --------
         $base = rtrim(self::uploadRoot(), "/\\");
@@ -1924,6 +1933,9 @@ class FolderModel
 
         $newParts = array_filter(explode('/', $newFolder), fn($p) => $p !== '');
         $newRel   = implode('/', $newParts);
+        if (ACL::isInternalFolder($newRel)) {
+            return ['error' => 'Reserved folder name.'];
+        }
         $newPath  = $base . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $newParts);
 
         // Parent of new path must exist
@@ -2605,7 +2617,7 @@ class FolderModel
             }
         }
         foreach (array_unique($paths) as $path) {
-            if (FolderCrypto::isEncryptedOrAncestor($path) || !$canRead($path)) {
+            if (ACL::isInternalFolder($path) || FolderCrypto::isEncryptedOrAncestor($path) || !$canRead($path)) {
                 return false;
             }
         }

@@ -550,8 +550,18 @@ class FileController
     }
     private function validFile($f): bool
     {
-        $f = basename((string)$f);
-        return $f !== '' && (bool)preg_match(REGEX_FILE_NAME, $f);
+        return is_string($f) && LogicalPathPolicy::isSafeFileName($f);
+    }
+
+    private function validFileList(array $files): bool
+    {
+        foreach ($files as $file) {
+            if (!$this->validFile($file)) {
+                $this->jsonOut(["error" => LogicalPathPolicy::fileNameError($file)], 400);
+                return false;
+            }
+        }
+        return true;
     }
     private function truthy($value): bool
     {
@@ -898,9 +908,25 @@ class FileController
      * Actions
      * ========================= */
 
+    private function resolveTransferSources(string $sourceId, string $destSourceId, array $permissions): ?array
+    {
+        $source = SourceContext::getSourceById($sourceId);
+        $destination = $sourceId === $destSourceId ? $source : SourceContext::getSourceById($destSourceId);
+        if (!$source || !$destination) {
+            $this->jsonOut(["error" => "Invalid source."], 400);
+            return null;
+        }
+        if (!$this->isAdmin($permissions) && (empty($source['enabled']) || empty($destination['enabled']))) {
+            $this->jsonOut(["error" => "Source is disabled."], 403);
+            return null;
+        }
+        return [$source, $destination];
+    }
+
     public function copyFiles()
     {
         $this->jsonStart();
+        $previousSource = null;
         try {
             if (!$this->checkCsrf()) {
                 return;
@@ -921,7 +947,10 @@ class FileController
 
             $sourceFolder      = $this->normalizeFolder($data['source']);
             $destinationFolder = $this->normalizeFolder($data['destination']);
-            $files             = array_values(array_filter(array_map('basename', (array)$data['files'])));
+            if (!$this->validFileList($data['files'])) {
+                return;
+            }
+            $files = array_values($data['files']);
 
 
             if (!$this->validFolder($sourceFolder) || !$this->validFolder($destinationFolder)) {
@@ -953,19 +982,14 @@ class FileController
             }
 
             $crossSource = ($sourceId !== '' && $destSourceId !== '' && $sourceId !== $destSourceId);
-            if ($crossSource) {
-                $sourceInfo = SourceContext::getSourceById($sourceId);
-                $destInfo = SourceContext::getSourceById($destSourceId);
-                if (!$sourceInfo || !$destInfo) {
-                    $this->jsonOut(["error" => "Invalid source."], 400);
+            if ($useSources) {
+                $sources = $this->resolveTransferSources($sourceId, $destSourceId, $userPermissions);
+                if ($sources === null) {
                     return;
                 }
-                if (!$this->isAdmin($userPermissions)) {
-                    if (empty($sourceInfo['enabled']) || empty($destInfo['enabled'])) {
-                        $this->jsonOut(["error" => "Source is disabled."], 403);
-                        return;
-                    }
-                }
+                [$sourceInfo, $destInfo] = $sources;
+            }
+            if ($crossSource) {
                 if (!empty($destInfo['readOnly'])) {
                     $this->jsonOut(["error" => "Destination source is read-only."], 403);
                     return;
@@ -1078,6 +1102,10 @@ class FileController
                 return;
             }
 
+            if ($useSources && $sourceId !== SourceContext::getActiveId()) {
+                $previousSource = SourceContext::getActiveId();
+                SourceContext::setActiveId($sourceId, false, $this->isAdmin($userPermissions));
+            }
             if (class_exists('SourceContext') && SourceContext::isReadOnly()) {
                 $this->jsonOut(["error" => "Source is read-only."], 403);
                 return;
@@ -1188,6 +1216,9 @@ class FileController
             error_log('FileController::copyFiles error: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
             $this->jsonOut(['error' => 'Internal server error while copying files.'], 500);
         } finally {
+            if ($previousSource !== null) {
+                SourceContext::setActiveId($previousSource, false);
+            }
             $this->jsonEnd();
         }
     }
@@ -1209,8 +1240,10 @@ class FileController
                 return;
             }
 
-            // sanitize/normalize the list (empty names filtered out)
-            $files = array_values(array_filter(array_map('strval', $data['files']), fn($s) => $s !== ''));
+            if (!$this->validFileList($data['files'])) {
+                return;
+            }
+            $files = array_values($data['files']);
             if (!$files) {
                 $this->jsonOut(["error" => "No file names provided"], 400);
                 return;
@@ -1302,6 +1335,7 @@ class FileController
     public function moveFiles()
     {
         $this->jsonStart();
+        $previousSource = null;
         try {
             if (!$this->checkCsrf()) {
                 return;
@@ -1327,6 +1361,9 @@ class FileController
                 return;
             }
 
+            if (!$this->validFileList($data['files'])) {
+                return;
+            }
             $files            = $data['files'];
             $username         = $_SESSION['username'] ?? '';
             $userPermissions  = $this->loadPerms($username);
@@ -1351,19 +1388,14 @@ class FileController
             }
 
             $crossSource = ($sourceId !== '' && $destSourceId !== '' && $sourceId !== $destSourceId);
-            if ($crossSource) {
-                $sourceInfo = SourceContext::getSourceById($sourceId);
-                $destInfo = SourceContext::getSourceById($destSourceId);
-                if (!$sourceInfo || !$destInfo) {
-                    $this->jsonOut(["error" => "Invalid source."], 400);
+            if ($useSources) {
+                $sources = $this->resolveTransferSources($sourceId, $destSourceId, $userPermissions);
+                if ($sources === null) {
                     return;
                 }
-                if (!$this->isAdmin($userPermissions)) {
-                    if (empty($sourceInfo['enabled']) || empty($destInfo['enabled'])) {
-                        $this->jsonOut(["error" => "Source is disabled."], 403);
-                        return;
-                    }
-                }
+                [$sourceInfo, $destInfo] = $sources;
+            }
+            if ($crossSource) {
                 if (!empty($sourceInfo['readOnly'])) {
                     $this->jsonOut(["error" => "Source is read-only."], 403);
                     return;
@@ -1500,6 +1532,10 @@ class FileController
                 return;
             }
 
+            if ($useSources && $sourceId !== SourceContext::getActiveId()) {
+                $previousSource = SourceContext::getActiveId();
+                SourceContext::setActiveId($sourceId, false, $this->isAdmin($userPermissions));
+            }
             if (class_exists('SourceContext') && SourceContext::isReadOnly()) {
                 $this->jsonOut(["error" => "Source is read-only."], 403);
                 return;
@@ -1618,6 +1654,9 @@ class FileController
             error_log('FileController::moveFiles error: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
             $this->jsonOut(['error' => 'Internal server error while moving files.'], 500);
         } finally {
+            if ($previousSource !== null) {
+                SourceContext::setActiveId($previousSource, false);
+            }
             $this->jsonEnd();
         }
     }
@@ -1824,14 +1863,14 @@ class FileController
             }
 
             $folder  = $this->normalizeFolder($data['folder']);
-            $oldName = basename(trim((string)$data['oldName']));
-            $newName = basename(trim((string)$data['newName']));
+            $oldName = $data['oldName'];
+            $newName = $data['newName'];
             if (!$this->validFolder($folder)) {
                 $this->jsonOut(["error" => "Invalid folder name"], 400);
                 return;
             }
-            if (!$this->validFile($oldName) || !$this->validFile($newName)) {
-                $this->jsonOut(["error" => "Invalid file name(s)."], 400);
+            if (!is_string($oldName) || !LogicalPathPolicy::isExistingFileName($oldName) || !$this->validFile($newName)) {
+                $this->jsonOut(["error" => LogicalPathPolicy::fileNameError($newName)], 400);
                 return;
             }
 
@@ -1912,10 +1951,10 @@ class FileController
                 return;
             }
 
-            $fileName = basename(trim((string)$data["fileName"]));
+            $fileName = $data["fileName"];
             $folder   = $this->normalizeFolder($data["folder"] ?? 'root');
             if (!$this->validFile($fileName)) {
-                $this->jsonOut(["error" => "Invalid file name."], 400);
+                $this->jsonOut(["error" => LogicalPathPolicy::fileNameError($fileName)], 400);
                 return;
             }
             if (!$this->validFolder($folder)) {
@@ -2507,11 +2546,11 @@ class FileController
             return '';
         };
 
-        $file   = basename($readParam('file'));
+        $file   = $readParam('file');
         $folder = trim($readParam('folder')) ?: 'root';
         $inlineParam = isset($_GET['inline']) && (string)$_GET['inline'] === '1';
 
-        if (!preg_match(REGEX_FILE_NAME, $file)) {
+        if (!LogicalPathPolicy::isExistingFileName($file)) {
             http_response_code(400);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(["error" => "Invalid file name."]);
@@ -2966,7 +3005,7 @@ class FileController
 
         $rawFile = $readParam('file');
         $rawFolder = $readParam('folder');
-        $file   = basename($rawFile);
+        $file   = $rawFile;
         $folder = trim($rawFolder) ?: 'root';
 
         $username = $_SESSION['username'] ?? '';
@@ -2979,8 +3018,8 @@ class FileController
             exit;
         };
 
-        if (!preg_match(REGEX_FILE_NAME, $file)) {
-            $fail(400, "Invalid file name.");
+        if (!$this->validFile($file)) {
+            $fail(400, LogicalPathPolicy::fileNameError($file));
         }
         if ($folder !== 'root' && !preg_match(REGEX_FOLDER_NAME, $folder)) {
             $fail(400, "Invalid folder name.");
@@ -3480,6 +3519,9 @@ class FileController
 
             $folder = $this->normalizeFolder($data['folder']);
             $files  = $data['files'];
+            if (!$this->validFileList($files)) {
+                return;
+            }
             if (!$this->validFolder($folder)) {
                 $this->jsonOut(["error" => "Invalid folder name."], 400);
                 return;
@@ -3551,6 +3593,12 @@ class FileController
                 };
 
                 if ($format === '7z') {
+                    foreach ($files as $name) {
+                        if (str_contains($name, '"')) {
+                            $this->jsonOut(['error' => LogicalPathPolicy::SEVEN_ZIP_QUOTE_ERROR], 400);
+                            return;
+                        }
+                    }
                     $bin = $findBin(['7zz', '/usr/bin/7zz', '/usr/local/bin/7zz', '/bin/7zz', '7z', '/usr/bin/7z', '/usr/local/bin/7z', '/bin/7z']);
                     if (!$bin) {
                         $this->jsonOut(["error" => "7z is not available on the server; cannot create 7z archives."], 400);
@@ -3815,8 +3863,10 @@ class FileController
                 return;
             }
 
-            foreach ($data['files'] as $file) {
-                $archive = basename(trim((string)$file));
+            if (!$this->validFileList($data['files'])) {
+                return;
+            }
+            foreach ($data['files'] as $archive) {
                 $accessErr = $this->enforceSingleFileReadAccess($folder, $archive, $username, $perms);
                 if ($accessErr) {
                     $this->jsonOut(["error" => $accessErr], 403);
@@ -3871,11 +3921,9 @@ class FileController
         $folder = ($folder === '' || $folder === 'root') ? 'root' : trim($folder, '/');
 
         $file = isset($_GET['file']) ? (string)$_GET['file'] : '';
-        $file = trim($file);
-
-        if ($file === '') {
+        if (!$this->validFile($file)) {
             http_response_code(400);
-            echo json_encode(['error' => 'Missing file parameter.']);
+            echo json_encode(['error' => LogicalPathPolicy::fileNameError($file)]);
             return;
         }
 
@@ -4606,13 +4654,13 @@ class FileController
             }
 
             $folder = $this->normalizeFolder($input['folder'] ?? '');
-            $file = basename((string)($input['file'] ?? ''));
+            $file = $input['file'] ?? '';
             if (!$this->validFolder($folder)) {
                 $this->jsonOut(['error' => 'Invalid folder name.'], 400);
                 return;
             }
             if (!$this->validFile($file)) {
-                $this->jsonOut(['error' => 'Invalid file name.'], 400);
+                $this->jsonOut(['error' => LogicalPathPolicy::fileNameError($file)], 400);
                 return;
             }
 
@@ -4742,7 +4790,7 @@ class FileController
             }
 
             $folder = $this->normalizeFolder($record['folder'] ?? 'root');
-            $file = basename((string)($record['file'] ?? ''));
+            $file = $record['file'] ?? '';
             if (!$this->validFolder($folder) || !$this->validFile($file)) {
                 $this->jsonOut(['error' => 'Link is invalid or expired.'], 404);
                 return;
@@ -4810,7 +4858,7 @@ class FileController
             }
 
             $folder = $this->normalizeFolder($input['folder'] ?? '');
-            $file   = basename((string)($input['file'] ?? ''));
+            $file   = $input['file'] ?? '';
             $value  = isset($input['expirationValue']) ? (int)$input['expirationValue'] : 60;
             $unit   = $input['expirationUnit'] ?? 'minutes';
             $password = (string)($input['password'] ?? '');
@@ -4820,7 +4868,7 @@ class FileController
                 return;
             }
             if (!$this->validFile($file)) {
-                $this->jsonOut(["error" => "Invalid file name."], 400);
+                $this->jsonOut(["error" => LogicalPathPolicy::fileNameError($file)], 400);
                 return;
             }
 
@@ -5112,14 +5160,14 @@ class FileController
                 return;
             }
 
-            $file        = trim((string)($data['file'] ?? ''));
+            $file        = $data['file'] ?? '';
             $folder      = $this->normalizeFolder($data['folder'] ?? 'root');
             $tags        = $data['tags'] ?? [];
             $deleteGlobal = !empty($data['deleteGlobal']);
             $tagToDelete = isset($data['tagToDelete']) ? trim((string)$data['tagToDelete']) : null;
 
             if ($file === '' || !$this->validFile($file)) {
-                $this->jsonOut(["error" => "Invalid file."], 400);
+                $this->jsonOut(["error" => LogicalPathPolicy::fileNameError($file)], 400);
                 return;
             }
             if (!$this->validFolder($folder)) {
@@ -5540,14 +5588,14 @@ class FileController
 
             $body = $this->readJsonBody();
             $folder   = $this->normalizeFolder($body['folder'] ?? 'root');
-            $filename = basename(trim((string)($body['name'] ?? '')));
+            $filename = $body['name'] ?? '';
 
             if (!$this->validFolder($folder)) {
                 $this->jsonOut(["error" => "Invalid folder name."], 400);
                 return;
             }
             if (!$this->validFile($filename)) {
-                $this->jsonOut(["error" => "Invalid file name."], 400);
+                $this->jsonOut(["error" => LogicalPathPolicy::fileNameError($filename)], 400);
                 return;
             }
 

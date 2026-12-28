@@ -60,7 +60,7 @@ These notes describe what the **Folder Access** screen enforces today.
 | Rename file | Rename or Manage | |
 | Copy file | Copy or Manage | |
 | Delete file | Delete or Manage | |
-| Extract archive | View own/all on the archive plus Extract or Manage | Source-file visibility is checked before extraction. Extract is checked in each destination folder. Replacing a file also requires Edit or Manage; creating subfolders requires Manage/Owner on the destination parent. Existing uploader metadata is preserved. |
+| Extract archive | View own/all on the archive plus Extract or Manage | Source-file visibility is checked before extraction. With View own alone, each required archive volume must belong to the user. External extraction tools may need temporary space for a copy of the archive. Extract is checked in each destination folder. Replacing a file also requires Edit or Manage; creating subfolders requires Manage/Owner on the destination parent. Existing uploader metadata is preserved. |
 | Create folder | Manage | Subfolders require Manage/Owner. |
 | Move (files/folders) | Manage | Owner on an ancestor also qualifies. |
 | Share file | Share File | Also sets Share (server side). |
@@ -73,6 +73,7 @@ Notes:
 - Account-level flags (Read-only / Disable upload) and source read-only still apply even if ACLs allow an action.
 - **Bypass file ownership checks** only relaxes operations that apply a separate ownership restriction after the required folder capability is established. For file reads, View (all), View (own), or folder/ancestor ownership is still required; with View (own), the flag skips the uploader check. It never grants access to an otherwise inaccessible folder and is not required when the folder's Edit capability authorizes a content edit.
 - Replacing an existing filename through an upload is treated as an upload collision and retains its separate ownership protection.
+- For archive downloads containing filenames with double quotes, choose ZIP. The 7z format option requires names without double quotes.
 
 ---
 

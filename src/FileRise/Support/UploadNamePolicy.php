@@ -72,7 +72,9 @@ final class UploadNamePolicy
 
     public static function isAllowedForWrite(string $fileName, ?string $mode = null): bool
     {
-        $fileName = trim($fileName);
+        if (!LogicalPathPolicy::isSafeFileName($fileName)) {
+            return false;
+        }
         for ($i = 0; $i < 3; $i++) {
             $decoded = rawurldecode($fileName);
             if ($decoded === $fileName) {

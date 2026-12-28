@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace FileRise\Http\Controllers;
 
 use FileRise\Support\ACL;
+use FileRise\Support\LogicalPathPolicy;
 use FileRise\Storage\SourceContext;
 use FileRise\Storage\StorageRegistry;
 use FileRise\Domain\AdminModel;
@@ -508,8 +509,8 @@ class OnlyOfficeController
         }
 
         $folder = \ACL::normalizeFolder((string)($_GET['folder'] ?? 'root'));
-        $file   = basename((string)($_GET['file'] ?? ''));
-        if ($file === '') {
+        $file   = (string)($_GET['file'] ?? '');
+        if (!LogicalPathPolicy::isSafeFileName($file)) {
             http_response_code(400);
             echo '{"error":"Bad request"}';
             return;
@@ -709,7 +710,7 @@ class OnlyOfficeController
         }
 
         $folder = \ACL::normalizeFolder((string)($callbackPayload['f'] ?? 'root'));
-        $file = basename((string)($callbackPayload['n'] ?? ''));
+        $file = (string)($callbackPayload['n'] ?? '');
         $actor = (string)($callbackPayload['u'] ?? '');
         $allowEdit = !empty($callbackPayload['edit']);
         $op = (string)($callbackPayload['op'] ?? '');
@@ -717,7 +718,7 @@ class OnlyOfficeController
         $sourceIdRaw = (string)($callbackPayload['sid'] ?? ($callbackPayload['sourceId'] ?? ''));
         $sourceId = '';
 
-        if ($file === '' || $actor === '' || !$allowEdit || $op !== 'onlyoffice_save' || !$exp || time() > $exp) {
+        if (!LogicalPathPolicy::isSafeFileName($file) || $actor === '' || !$allowEdit || $op !== 'onlyoffice_save' || !$exp || time() > $exp) {
             $this->ooLog('error', "expired or invalid callback token for $folder/$file");
             echo '{"error":6}';
             return;
@@ -919,7 +920,11 @@ class OnlyOfficeController
         if ($folder === '' || $folder === 'root') {
             $folder = 'root';
         }
-        $file   = basename((string)$payload['n']);
+        $file   = (string)$payload['n'];
+        if (!LogicalPathPolicy::isSafeFileName($file)) {
+            http_response_code(400);
+            return;
+        }
 
         $sourceIdRaw = (string)($payload['sid'] ?? ($payload['sourceId'] ?? ''));
         $sourceId = '';

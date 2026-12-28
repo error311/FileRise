@@ -292,7 +292,7 @@ class UploadModel
         if (!is_scalar($value)) {
             return null;
         }
-        $fileName = trim(urldecode((string)$value));
+        $fileName = urldecode((string)$value);
         if (!UploadNamePolicy::isAllowedForWrite($fileName)) {
             return null;
         }
@@ -364,6 +364,10 @@ class UploadModel
      */
     private static function uploadFolderAuthorizationError(string $folder, array $post): ?array
     {
+        if (ACL::isInternalFolder($folder)) {
+            return ['error' => 'Reserved folder name.', 'code' => 403];
+        }
+
         if (self::isPublicCreateOnlyUpload($post)) {
             // Folder-share uploads can carry nested relative paths, including chunked uploads.
             // Other trusted public-upload callers (such as portals) retain their own policy.
@@ -767,7 +771,7 @@ class UploadModel
      */
     private static function parseRelativePath(string $raw): array
     {
-        $raw = str_replace('\\', '/', trim($raw));
+        $raw = str_replace('\\', '/', $raw);
         $raw = preg_replace('/[\x00-\x1F\x7F]/', '', $raw);
         $raw = ltrim($raw, '/');
         if ($raw === '' || $raw === '.') {
@@ -1064,7 +1068,10 @@ class UploadModel
             if (!empty($post['resumableRelativePath'])) {
                 [$subDir] = self::parseRelativePath((string)$post['resumableRelativePath']);
                 if ($subDir === null) {
-                    return ['error' => 'Invalid relative path'];
+                    return ['error' => LogicalPathPolicy::fileNameError(
+                        basename((string)$post['resumableRelativePath']),
+                        'Invalid relative path'
+                    )];
                 }
                 $relativeSubDir = $subDir;
             }
@@ -1097,6 +1104,9 @@ class UploadModel
             $resumableFilename   = self::normalizeUploadFileName($post['resumableFilename'] ?? '');
             $relativeSubDir      = '';
 
+            if ($resumableFilename === null && is_scalar($post['resumableFilename'] ?? null)) {
+                return ['error' => LogicalPathPolicy::fileNameError(urldecode((string)$post['resumableFilename']))];
+            }
             if ($chunkNumber < 1 || $totalChunks < 1 || $chunkNumber > $totalChunks || $resumableIdentifier === null || $resumableFilename === null) {
                 return ['error' => 'Invalid resumable upload request'];
             }
@@ -1104,7 +1114,10 @@ class UploadModel
             if (!empty($post['resumableRelativePath'])) {
                 [$subDir, $relFile] = self::parseRelativePath((string)$post['resumableRelativePath']);
                 if ($subDir === null) {
-                    return ['error' => 'Invalid relative path'];
+                    return ['error' => LogicalPathPolicy::fileNameError(
+                        basename((string)$post['resumableRelativePath']),
+                        'Invalid relative path'
+                    )];
                 }
                 if ($relFile !== '') {
                     $resumableFilename = $relFile;
@@ -1449,7 +1462,7 @@ class UploadModel
 
                 $safeFileName = self::normalizeUploadFileName($fileName);
                 if ($safeFileName === null) {
-                    return ['error' => 'Invalid file name: ' . $fileName];
+                    return ['error' => LogicalPathPolicy::fileNameError(urldecode((string)$fileName))];
                 }
 
                 $relativePath = '';
@@ -1464,7 +1477,10 @@ class UploadModel
                 if (!empty($relativePath)) {
                     [$subDir, $relFile] = self::parseRelativePath((string)$relativePath);
                     if ($subDir === null) {
-                        return ['error' => 'Invalid relative path'];
+                        return ['error' => LogicalPathPolicy::fileNameError(
+                            basename((string)$relativePath),
+                            'Invalid relative path'
+                        )];
                     }
                     if ($relFile !== '') {
                         $safeFileName = $relFile;
@@ -1912,7 +1928,7 @@ class UploadModel
             if ($rawPath === '') {
                 continue;
             }
-            $path = str_replace('\\', '/', trim($rawPath));
+            $path = str_replace('\\', '/', $rawPath);
             $path = ltrim($path, '/');
             if ($path === '') {
                 continue;

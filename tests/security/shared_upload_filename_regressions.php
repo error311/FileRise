@@ -59,6 +59,14 @@ $usersFile = $usersDir . 'users.txt';
 file_put_contents($usersFile, 'admin:original:1' . PHP_EOL, LOCK_EX);
 
 try {
+    foreach (['notes draft.txt' => true, ' notes.txt' => false, 'notes.txt ' => false, 'dir/notes.txt' => false] as $name => $allowed) {
+        sharedUploadNameFailIf(
+            \FileRise\Support\LogicalPathPolicy::isSafeFileName($name) !== $allowed
+            || \FileRise\Support\UploadNamePolicy::isAllowedForWrite($name) !== $allowed,
+            'File selection and upload policies must agree on exact basenames',
+            $errors
+        );
+    }
     sharedUploadNameFailIf(
         \FileRise\Support\UploadNamePolicy::isAllowedForWrite('..%2fusers%2fusers.txt') !== false,
         'UploadNamePolicy: encoded forward-slash traversal should be rejected',

@@ -8,6 +8,7 @@ use FileRise\Support\CryptoAtRest;
 use FileRise\Support\EventBus;
 use FileRise\Support\FS;
 use FileRise\Support\FolderShareStore;
+use FileRise\Support\LogicalPathPolicy;
 use FileRise\Support\WorkerLauncher;
 use FileRise\Storage\SourceContext;
 use FileRise\Storage\StorageRegistry;
@@ -657,7 +658,7 @@ class FolderController
     private static function parseUploadRelativePath(string $raw): array
     {
         $raw = rawurldecode((string)$raw);
-        $raw = str_replace('\\', '/', trim($raw));
+        $raw = str_replace('\\', '/', $raw);
         $raw = preg_replace('/[\x00-\x1F\x7F]/', '', $raw);
         $raw = ltrim($raw, '/');
         if ($raw === '' || $raw === '.') {
@@ -668,8 +669,8 @@ class FolderController
         }
 
         $file = basename($raw);
-        if ($file === '' || !preg_match(REGEX_FILE_NAME, $file)) {
-            return ['', '', 'Invalid file name.'];
+        if (!LogicalPathPolicy::isSafeFileName($file)) {
+            return ['', '', LogicalPathPolicy::fileNameError($file)];
         }
 
         $dir = dirname($raw);
@@ -2950,9 +2951,9 @@ class FolderController
             }
             $identifier = hash_hmac('sha256', $identifier, (string)$uploadTokenScope);
 
-            $filename = basename(trim((string)($_POST['resumableFilename'] ?? '')));
-            if ($filename === '' || !preg_match(REGEX_FILE_NAME, $filename)) {
-                $respondError(400, 'Invalid file name.');
+            $filename = (string)($_POST['resumableFilename'] ?? '');
+            if (!LogicalPathPolicy::isSafeFileName($filename)) {
+                $respondError(400, LogicalPathPolicy::fileNameError($filename));
             }
 
             $declaredSize = $_POST['resumableTotalSize'] ?? null;
@@ -3036,9 +3037,9 @@ class FolderController
                 $respondError(400, 'Invalid upload.');
             }
 
-            $filename = basename((string)($fileUpload['name'] ?? ''));
-            if ($filename === '' || !preg_match(REGEX_FILE_NAME, $filename)) {
-                $respondError(400, 'Invalid file name.');
+            $filename = (string)($fileUpload['name'] ?? '');
+            if (!LogicalPathPolicy::isSafeFileName($filename)) {
+                $respondError(400, LogicalPathPolicy::fileNameError($filename));
             }
             $sizeBytes = isset($fileUpload['size']) && is_numeric($fileUpload['size'])
                 ? max(0, (int)$fileUpload['size'])

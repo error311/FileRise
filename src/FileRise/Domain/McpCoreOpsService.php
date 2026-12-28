@@ -8,6 +8,7 @@ use FileRise\Storage\SourceContext;
 use FileRise\Storage\StorageAdapterInterface;
 use FileRise\Storage\StorageRegistry;
 use FileRise\Support\ACL;
+use FileRise\Support\LogicalPathPolicy;
 use FileRise\Support\MetadataPath;
 use RuntimeException;
 use Throwable;
@@ -2076,11 +2077,10 @@ final class McpCoreOpsService
 
     private static function normalizeFileName(string $name): string
     {
-        $normalized = basename(trim($name));
-        if ($normalized === '' || !preg_match((string)REGEX_FILE_NAME, $normalized)) {
-            throw new RuntimeException('Invalid file name.', 400);
+        if (!LogicalPathPolicy::isSafeFileName($name)) {
+            throw new RuntimeException(LogicalPathPolicy::fileNameError($name), 400);
         }
-        return $normalized;
+        return $name;
     }
 
     /**
@@ -2098,12 +2098,12 @@ final class McpCoreOpsService
 
         $files = [];
         foreach ($rawFiles as $entry) {
-            $name = basename(trim((string)$entry));
+            $name = (string)$entry;
             if ($name === '') {
                 continue;
             }
-            if (!preg_match((string)REGEX_FILE_NAME, $name)) {
-                throw new RuntimeException('Invalid file name.', 400);
+            if (!LogicalPathPolicy::isSafeFileName($name)) {
+                throw new RuntimeException(LogicalPathPolicy::fileNameError($name), 400);
             }
             $files[$name] = $name;
         }
