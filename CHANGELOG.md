@@ -1,5 +1,28 @@
 # Changelog
 
+## Changes 1/1/2027 (v3.53.0)
+
+`release(v3.53.0): improve archive extraction consistency`
+
+**Security**
+
+- Improved consistency between archive inspection and extraction.
+- Improved input validation for optional video thumbnails.
+- Improved file ownership and metadata consistency during concurrent file operations.
+- Strengthened browser handling of WebDAV file downloads.
+- Improved folder validation for ZIP and 7z downloads.
+
+**Dependencies**
+
+- Updated DOMPurify to 3.5.3, CodeMirror to 5.65.21, Fuse.js to 7.5.0 and ReDoc to 2.5.4.
+
+**Upgrade notes**
+
+- WebDAV file URLs now download as attachments in browsers. Use FileRise previews for inline viewing.
+- RAR extraction now uses 7-Zip exclusively. The Docker image includes 7-Zip and its RAR codec by default. For manual installs, use a build of 7-Zip with RAR support. The Docker build no longer installs unar.
+
+---
+
 ## Changes 12/27/2026 (v3.52.0)
 
 `release(v3.52.0): improve file operation consistency`
