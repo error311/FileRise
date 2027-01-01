@@ -221,7 +221,7 @@ class FileRiseFile implements IFile, INode
             }
             file_put_contents($this->path, $payload);
         }
-        $this->updateMetadata($folderKey, $fileName);
+        $this->updateMetadata($folderKey, $fileName, $exists);
         if (function_exists('fastcgi_finish_request')) {
             fastcgi_finish_request();
         }
@@ -276,11 +276,6 @@ class FileRiseFile implements IFile, INode
         return is_array($d) ? $d : [];
     }
 
-    private function saveMeta(string $folderKey, array $meta): void
-    {
-        @file_put_contents($this->metaFile($folderKey), json_encode($meta, JSON_PRETTY_PRINT));
-    }
-
     private function isOwner(string $folderKey, string $fileName): bool
     {
         $meta = $this->loadMeta($folderKey);
@@ -296,17 +291,19 @@ class FileRiseFile implements IFile, INode
         return $this->isOwner($folderKey, $fileName);
     }
 
-    private function updateMetadata(string $folderKey, string $fileName): void
+    private function updateMetadata(string $folderKey, string $fileName, bool $exists): void
     {
-        $meta     = $this->loadMeta($folderKey);
-        $now      = date(DATE_TIME_FORMAT);
-        $entry    = isset($meta[$fileName]) && is_array($meta[$fileName]) ? $meta[$fileName] : [];
-
-        $entry['uploaded'] = $entry['uploaded'] ?? $now;
-        $entry['modified'] = $now;
-        $entry['uploader'] = $entry['uploader'] ?? (CurrentUser::get() ?: $this->user);
-        $meta[$fileName] = $entry;
-        $this->saveMeta($folderKey, $meta);
+        $saved = MetadataPath::update($this->metaFile($folderKey), function (array &$meta) use ($fileName, $exists): void {
+            $now = date(DATE_TIME_FORMAT);
+            $entry = $exists && is_array($meta[$fileName] ?? null) ? $meta[$fileName] : [];
+            $entry['uploaded'] ??= $now;
+            $entry['modified'] = $now;
+            $entry['uploader'] ??= CurrentUser::get() ?: $this->user;
+            $meta[$fileName] = $entry;
+        });
+        if (!$saved) {
+            throw new \Sabre\DAV\Exception('Failed to update file metadata.');
+        }
     }
 
     public static function isAllowedWebDavFileName(string $fileName): bool

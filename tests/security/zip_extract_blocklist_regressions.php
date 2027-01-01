@@ -241,17 +241,19 @@ try {
         );
     }
 
-    $unar = zipExtractFindExecutable([
-        '/usr/bin/unar',
-        '/usr/local/bin/unar',
-        '/bin/unar',
+    $archiveTool = zipExtractFindExecutable([
+        '/usr/bin/7zz',
+        '/usr/local/bin/7zz',
+        '/opt/homebrew/bin/7zz',
+        '/usr/bin/7z',
+        '/usr/local/bin/7z',
     ]);
     $tar = zipExtractFindExecutable([
         '/usr/bin/tar',
         '/usr/local/bin/tar',
         '/bin/tar',
     ]);
-    if ($unar !== null && $tar !== null && function_exists('exec')) {
+    if ($archiveTool !== null && $tar !== null && function_exists('exec')) {
         $fixtureSource = $tmpBase . '/archive-boundary-fixture';
         @mkdir($fixtureSource, 0700, true);
         $safeFixtureName = 'ordinary-archive-file.txt';
@@ -274,14 +276,14 @@ try {
         );
         zipExtractFailIf(
             empty($safeArchiveResult['success']),
-            'extractZipArchive: ordinary unar extraction should remain supported',
+            'extractZipArchive: ordinary archive extraction should remain supported',
             $errors
         );
         zipExtractFailIf(
             !is_file($uploadDir . 'docs/' . $safeFixtureName)
                 || file_get_contents($uploadDir . 'docs/' . $safeFixtureName)
                     !== 'ORDINARY-ARCHIVE-CONTENT',
-            'extractZipArchive: ordinary unar content was not placed correctly',
+            'extractZipArchive: ordinary archive content was not placed correctly',
             $errors
         );
 

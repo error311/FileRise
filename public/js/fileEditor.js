@@ -13,7 +13,7 @@ let editorAbortController = null;
 let editorLoadingEl = null;
 
 // ==== CodeMirror lazy loader ===============================================
-const CM_BASE = withBase("/vendor/codemirror/5.65.18/");
+const CM_BASE = withBase("/vendor/codemirror/5.65.21/");
 
 // Stamp-friendly helpers (the stamper will replace {{APP_QVER}})
 const coreUrl = (p) => `${CM_BASE}${p}?v={{APP_QVER}}`;

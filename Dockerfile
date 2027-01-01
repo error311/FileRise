@@ -36,21 +36,19 @@ ENV DEBIAN_FRONTEND=noninteractive \
 ARG INSTALL_FFMPEG=0
 ARG INSTALL_CLAMAV=1
 ARG INSTALL_7ZIP=1
-ARG INSTALL_UNAR=1
 ARG INSTALL_SMBCLIENT=1
 ARG INSTALL_POPPLER=1
 
 # Install Apache, PHP, and required extensions
 RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
-        sed -i 's/^Components: .*/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources; \
+        sed -i 's/^Components: .*/Components: main universe multiverse/' /etc/apt/sources.list.d/ubuntu.sources; \
     fi && \
     apt-get update && \
     set -eux; \
     extra_pkgs=""; \
     if [ "${INSTALL_FFMPEG}" = "1" ]; then extra_pkgs="${extra_pkgs} ffmpeg"; fi; \
     if [ "${INSTALL_CLAMAV}" = "1" ]; then extra_pkgs="${extra_pkgs} clamav clamav-freshclam"; fi; \
-    if [ "${INSTALL_7ZIP}" = "1" ]; then extra_pkgs="${extra_pkgs} 7zip"; fi; \
-    if [ "${INSTALL_UNAR}" = "1" ]; then extra_pkgs="${extra_pkgs} unar"; fi; \
+    if [ "${INSTALL_7ZIP}" = "1" ]; then extra_pkgs="${extra_pkgs} 7zip 7zip-rar"; fi; \
     if [ "${INSTALL_SMBCLIENT}" = "1" ]; then extra_pkgs="${extra_pkgs} smbclient"; fi; \
     if [ "${INSTALL_POPPLER}" = "1" ]; then extra_pkgs="${extra_pkgs} poppler-utils"; fi; \
     apt-get install -y --no-install-recommends \

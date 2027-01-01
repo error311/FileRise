@@ -419,7 +419,7 @@ Example:
 
 - **Manual:** replace app files with the latest release ZIP (keep `/var/www/uploads`, `/var/www/users`, `/var/www/metadata`, and your config).
 
-Please report vulnerabilities responsibly via the channels listed in **SECURITY.md**.
+Please [report vulnerabilities privately through GitHub](https://github.com/error311/FileRise/security/advisories/new). See [SECURITY.md](SECURITY.md) for reporting guidelines.
 
 ---
 

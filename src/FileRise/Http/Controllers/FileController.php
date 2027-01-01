@@ -3158,7 +3158,9 @@ class FileController
             }
             $maxW = max(64, min(2048, $maxW));
             $maxH = max(64, min(2048, $maxH));
-            $hash = hash('sha256', $realFilePath . '|' . $mtime . '|' . $fsize . '|' . $maxW . 'x' . $maxH . '|' . ($isPdf ? 'pdf' : 'video'));
+            // Regenerate video thumbnails created before the input restrictions were applied.
+            $cacheType = $isPdf ? 'pdf' : 'video-v2';
+            $hash = hash('sha256', $realFilePath . '|' . $mtime . '|' . $fsize . '|' . $maxW . 'x' . $maxH . '|' . $cacheType);
             $thumbPath = $thumbDir . ($isPdf ? 'pthumb_' : 'vthumb_') . $hash . '.jpg';
 
             if (!is_file($thumbPath) || @filesize($thumbPath) === 0) {
@@ -3252,8 +3254,10 @@ class FileController
 
                     $scale = "scale={$maxW}:{$maxH}:force_original_aspect_ratio=decrease";
                     $run = function (string $seek) use ($ffmpeg, $realFilePath, $tmp, $scale): bool {
+                        // Only accept local video containers, even when the extension is misleading.
                         $cmd = sprintf(
-                            '%s -hide_banner -loglevel error -y -ss %s -i %s -frames:v 1 -vf %s -an -q:v 4 %s',
+                            '%s -hide_banner -loglevel error -y -protocol_whitelist file -format_whitelist mov,matroska,ogg'
+                            . ' -ss %s -i %s -frames:v 1 -vf %s -an -q:v 4 %s',
                             escapeshellarg($ffmpeg),
                             escapeshellarg($seek),
                             escapeshellarg($realFilePath),

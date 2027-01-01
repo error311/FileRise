@@ -95,36 +95,14 @@ $save();
 
 // Build the list of files to zip using the model (same validation FileRise uses)
 try {
-    // Reuse FileModel’s validation by calling it but not keeping the zip; we’ll enumerate sizes here.
     $folder = (string)($job['folder'] ?? 'root');
     $names  = (array)($job['files'] ?? []);
 
-    // Resolve folder path similarly to createZipArchive
-    $baseDir = realpath($uploadRoot);
-    if ($baseDir === false) {
-        throw new RuntimeException('Uploads directory not configured correctly.');
-    }
-    if ($folder === 'root' || $folder === "") {
-        $folderPathReal = $baseDir;
-    } else {
-        if (strpos($folder, '..') !== false) throw new RuntimeException('Invalid folder name.');
-        $parts = explode('/', trim($folder, "/\\ "));
-        foreach ($parts as $part) {
-            if ($part === '' || !preg_match(REGEX_FOLDER_NAME, $part)) {
-                throw new RuntimeException('Invalid folder name.');
-            }
-        }
-        $folderPath = rtrim($uploadRoot, '/\\') . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts);
-        $folderPathReal = realpath($folderPath);
-        if ($folderPathReal === false || strpos($folderPathReal, $baseDir) !== 0) {
-            throw new RuntimeException('Folder not found.');
-        }
+    $folderPathReal = \FileRise\Domain\FileModel::archiveDownloadFolder($uploadRoot, $folder);
+    if ($folderPathReal === null) {
+        throw new RuntimeException('Folder not found.');
     }
 
-    // Collect files (only regular files)
-    if (\FileRise\Support\ACL::isInternalFolder(substr($folderPathReal, strlen($baseDir)))) {
-        throw new RuntimeException('Invalid archive folder.');
-    }
     $filesToZip = [];
     foreach ($names as $nm) {
         if (!is_string($nm) || !\FileRise\Support\LogicalPathPolicy::isSafeFileName($nm)) {
@@ -136,7 +114,9 @@ try {
         }
         $bn = $nm;
         $fp = $folderPathReal . DIRECTORY_SEPARATOR . $bn;
-        if (is_file($fp) && !is_link($fp)) $filesToZip[] = $fp;
+        if (!is_link($fp) && is_file($fp)) {
+            $filesToZip[] = $fp;
+        }
     }
     if (!$filesToZip) throw new RuntimeException('No valid files to archive.');
 

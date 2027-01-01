@@ -4968,7 +4968,7 @@ window.cacheImage = cacheImage;
  * Fuse.js fuzzy search helper
  */
 // --- Lazy Fuse loader (drop-in, CSP-safe, no inline) ---
-const FUSE_SRC = withBase('/vendor/fuse/7.1.0/fuse.min.js?v={{APP_QVER}}');
+const FUSE_SRC = withBase('/vendor/fuse/7.5.0/fuse.min.js?v={{APP_QVER}}');
 let _fuseLoadingPromise = null;
 
 function loadScriptOnce(src) {

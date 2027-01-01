@@ -25,19 +25,20 @@ If you believe any attribution is missing or incorrect, please open an issue.
 - **Bootstrap 4.6.2** — MIT License  
   **Files:** `public/vendor/bootstrap/4.6.2/bootstrap.min.css`
 
-- **CodeMirror 5.65.18** — MIT License  
-  **Files:** `public/vendor/codemirror/5.65.18/*`
+- **CodeMirror 5.65.21** — MIT License
+  **Files:** `public/vendor/codemirror/5.65.21/*`
 
-- **DOMPurify 3.4.2** — Apache License 2.0
-  **Files:** `public/vendor/dompurify/3.4.2/purify.min.js`
+- **DOMPurify 3.5.3** — Apache License 2.0
+  **Files:** `public/vendor/dompurify/3.5.3/purify.min.js`
 
-- **Fuse.js 7.1.0** — Apache License 2.0  
-  **Files:** `public/vendor/fuse/7.1.0/fuse.min.js`
+- **Fuse.js 7.5.0** — Apache License 2.0
+  **Files:** `public/vendor/fuse/7.5.0/fuse.min.js`
+  **Notes:** The browser bundle exposes the upstream default export as `window.Fuse` for the lazy loader.
 
 - **Resumable.js 1.1.0** — MIT License  
   **Files:** `public/vendor/resumable/1.1.0/resumable.min.js`
 
-- **ReDoc 2.5.1 (redoc.standalone.js)** — MIT License  
+- **ReDoc 2.5.4 (redoc.standalone.js)** — MIT License
   **Files:** `public/vendor/redoc/redoc.standalone.js`  
   **Notes:** Self-hosted to comply with `script-src 'self'` CSP.
 
@@ -68,12 +69,8 @@ Additional system packages bundled in the Docker image:
   **Source:** Linux distribution package repositories.  
   **Note:** Installed for optional local PDF thumbnail generation and AI document rasterization workflows.
 
-- **7-Zip (p7zip)** — LGPL-2.1+ with unRAR restriction  
+- **7-Zip and RAR codec (7zip, 7zip-rar)** — LGPL-2.1+ with unRAR restriction
   **Home:** <https://www.7-zip.org/>  
-  **Source:** Linux distribution package repositories.
-
-- **unar (The Unarchiver)** — LGPL-2.1+  
-  **Home:** <https://theunarchiver.com/>  
   **Source:** Linux distribution package repositories.
 
 ### Base image and system packages

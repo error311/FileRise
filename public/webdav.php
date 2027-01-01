@@ -42,6 +42,7 @@ use Sabre\DAV\Locks\Backend\File   as LocksFileBackend;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\Exception\NotFound;
 use Sabre\HTTP\RequestInterface;
+use Sabre\HTTP\ResponseInterface;
 use FileRise\WebDAV\FileRiseDirectory;
 use FileRise\WebDAV\FileRiseFile;
 use FileRise\WebDAV\CurrentUser;
@@ -75,6 +76,21 @@ $rootPath = rtrim(UPLOAD_DIR, '/\\');
 $rootNode = new FileRiseDirectory($rootPath, $user, $isAdmin, $perms);
 
 $server = new Server($rootNode);
+
+// Keep DAV metadata intact, but prevent browsers from rendering uploaded files on the app origin.
+$protectDownload = static function (RequestInterface $request, ResponseInterface $response): void {
+    if (!in_array($response->getStatus(), [200, 206], true) || $response->getHeader('X-Sabre-Real-Status') !== null) {
+        return;
+    }
+    $name = basename($request->getPath());
+    $response->setHeader('Content-Type', 'application/octet-stream');
+    $response->setHeader('Content-Disposition', "attachment; filename*=UTF-8''" . rawurlencode($name));
+    $response->setHeader('X-Content-Type-Options', 'nosniff');
+    $response->setHeader('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'");
+    $response->setHeader('Cache-Control', 'private, no-store');
+};
+$server->on('afterMethod:GET', $protectDownload);
+$server->on('afterMethod:HEAD', $protectDownload);
 
 // Auth + Locks
 $server->addPlugin($authPlugin);

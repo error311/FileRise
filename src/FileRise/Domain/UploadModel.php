@@ -315,6 +315,20 @@ class UploadModel
         return is_array($data) ? $data : [];
     }
 
+    private static function saveUploadMetadata(string $folder, array $uploads): bool
+    {
+        return MetadataPath::update(self::metadataFileForFolder($folder), static function (array &$records) use ($uploads): void {
+            foreach ($uploads as $name => $upload) {
+                if ($upload['overwrite'] && is_array($records[$name] ?? null)) {
+                    $records[$name]['modified'] = $upload['date'];
+                    $records[$name]['uploader'] = $upload['uploader'];
+                } else {
+                    $records[$name] = ['uploaded' => $upload['date'], 'uploader' => $upload['uploader']];
+                }
+            }
+        });
+    }
+
     private static function isPublicCreateOnlyUpload(array $post): bool
     {
         return ($post['_fr_authorized_create_only'] ?? null) === true;
@@ -1380,26 +1394,12 @@ class UploadModel
             }
 
             // Metadata
-            $metadataKey      = ($folderForLog === '' ? 'root' : $folderForLog);
-            $metadataFile     = self::metadataFileForFolder($metadataKey);
-            $uploadedDate     = date(DATE_TIME_FORMAT);
-            $uploader         = $_SESSION['username'] ?? 'Unknown';
-            $collection       = file_exists($metadataFile)
-                ? json_decode(file_get_contents($metadataFile), true)
-                : [];
-            if (!is_array($collection)) {
-                $collection = [];
-            }
-            if ($allowOverwrite && isset($collection[$resumableFilename])) {
-                $collection[$resumableFilename]['modified'] = $uploadedDate;
-                $collection[$resumableFilename]['uploader'] = $uploader;
-                file_put_contents($metadataFile, json_encode($collection, JSON_PRETTY_PRINT));
-            } elseif (!isset($collection[$resumableFilename])) {
-                $collection[$resumableFilename] = [
-                    'uploaded' => $uploadedDate,
-                    'uploader' => $uploader,
-                ];
-                file_put_contents($metadataFile, json_encode($collection, JSON_PRETTY_PRINT));
+            $uploader = $_SESSION['username'] ?? 'Unknown';
+            $saved = self::saveUploadMetadata($folderForLog, [
+                $resumableFilename => ['overwrite' => $allowOverwrite, 'date' => date(DATE_TIME_FORMAT), 'uploader' => $uploader],
+            ]);
+            if (!$saved) {
+                return ['error' => 'Failed to update upload metadata.', 'code' => 500];
             }
 
             AuditHook::log('file.upload', [
@@ -1443,8 +1443,7 @@ class UploadModel
                 return ['error' => 'Failed to create upload directory'];
             }
 
-            $metadataCollection  = [];
-            $metadataChanged     = [];
+            $metadataChanges = [];
 
             if (empty($files['file']) || empty($files['file']['name'])) {
                 return ['error' => 'No files received'];
@@ -1611,37 +1610,17 @@ class UploadModel
                 ]);
                 self::emitUploadEvent($uploader, $folderForLog, $safeFileName, $post);
 
-                $metadataKey      = ($folderForLog === '') ? 'root' : $folderForLog;
-                $metadataFile     = self::metadataFileForFolder($metadataKey);
-
-                if (!isset($metadataCollection[$metadataKey])) {
-                    $metadataCollection[$metadataKey] = file_exists($metadataFile)
-                        ? json_decode(file_get_contents($metadataFile), true)
-                        : [];
-                    if (!is_array($metadataCollection[$metadataKey])) {
-                        $metadataCollection[$metadataKey] = [];
-                    }
-                    $metadataChanged[$metadataKey] = false;
-                }
-
-                $uploadedDate = date(DATE_TIME_FORMAT);
-                if (!empty($allowOverwrite) && isset($metadataCollection[$metadataKey][$safeFileName])) {
-                    $metadataCollection[$metadataKey][$safeFileName]['modified'] = $uploadedDate;
-                    $metadataCollection[$metadataKey][$safeFileName]['uploader'] = $uploader;
-                    $metadataChanged[$metadataKey] = true;
-                } elseif (!isset($metadataCollection[$metadataKey][$safeFileName])) {
-                    $metadataCollection[$metadataKey][$safeFileName] = [
-                        'uploaded' => $uploadedDate,
-                        'uploader' => $uploader,
-                    ];
-                    $metadataChanged[$metadataKey] = true;
-                }
+                $metadataKey = $folderForLog === '' ? 'root' : $folderForLog;
+                $metadataChanges[$metadataKey][$safeFileName] = [
+                    'overwrite' => $allowOverwrite && ($metadataChanges[$metadataKey][$safeFileName]['overwrite'] ?? true),
+                    'date' => date(DATE_TIME_FORMAT),
+                    'uploader' => $uploader,
+                ];
             }
 
-            foreach ($metadataCollection as $folderKey => $data) {
-                if (!empty($metadataChanged[$folderKey])) {
-                    $metadataFile     = self::metadataFileForFolder((string)$folderKey);
-                    file_put_contents($metadataFile, json_encode($data, JSON_PRETTY_PRINT));
+            foreach ($metadataChanges as $folderKey => $uploads) {
+                if (!self::saveUploadMetadata((string)$folderKey, $uploads)) {
+                    return ['error' => 'Failed to update upload metadata.', 'code' => 500];
                 }
             }
 

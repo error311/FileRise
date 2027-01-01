@@ -338,6 +338,7 @@ class FileModel
         }
 
         $placed = [];
+        $replaced = [];
         foreach ($files as $entryName) {
             $relative = self::normalizeArchiveEntryPath((string)$entryName);
             if ($relative === null) {
@@ -422,7 +423,8 @@ class FileModel
             }
 
             $canReplace = $authorize($relativeDir, 'edit');
-            if (file_exists($destination) && !$canReplace) {
+            $exists = file_exists($destination);
+            if ($exists && !$canReplace) {
                 @unlink($temporary);
                 $failed[] = $relative;
                 continue;
@@ -462,10 +464,14 @@ class FileModel
             }
 
             $placed[] = $relative;
+            if ($exists) {
+                $replaced[$relative] = true;
+            }
         }
 
         return [
             'placed' => array_values(array_unique($placed)),
+            'replaced' => $replaced,
             'failed' => array_values(array_unique($failed)),
         ];
     }
@@ -708,7 +714,7 @@ class FileModel
         $destMetaFile = self::getMetadataFilePath($destinationFolder);
 
         $srcMetadata  = file_exists($srcMetaFile)  ? (json_decode(file_get_contents($srcMetaFile), true)  ?: []) : [];
-        $destMetadata = file_exists($destMetaFile) ? (json_decode(file_get_contents($destMetaFile), true) ?: []) : [];
+        $destMetadata = [];
 
         $actor = $_SESSION['username'] ?? 'Unknown';
         $now   = date(DATE_TIME_FORMAT);
@@ -782,13 +788,23 @@ class FileModel
             ];
         }
 
-        if (file_put_contents($destMetaFile, json_encode($destMetadata, JSON_PRETTY_PRINT), LOCK_EX) === false) {
+        if (!self::saveCopiedMetadata($destMetaFile, $destMetadata)) {
             $errors[] = "Failed to update destination metadata.";
         }
 
         return empty($errors)
             ? ["success" => "Files copied successfully"]
             : ["error" => implode("; ", $errors)];
+    }
+
+    private static function saveCopiedMetadata(string $path, array $copies): bool
+    {
+        if (!$copies) {
+            return true;
+        }
+        return MetadataPath::update($path, static function (array &$metadata) use ($copies): void {
+            $metadata = array_replace($metadata, $copies);
+        });
     }
 
     /**
@@ -976,7 +992,7 @@ class FileModel
         $destMetaFile = self::getMetadataFilePathForRoot($destMetaRoot, $destinationFolder);
 
         $srcMetadata  = is_file($srcMetaFile) ? (json_decode((string)file_get_contents($srcMetaFile), true) ?: []) : [];
-        $destMetadata = is_file($destMetaFile) ? (json_decode((string)file_get_contents($destMetaFile), true) ?: []) : [];
+        $destMetadata = [];
 
         $actor = $_SESSION['username'] ?? 'Unknown';
         $now   = date(DATE_TIME_FORMAT);
@@ -1085,7 +1101,7 @@ class FileModel
             ];
         }
 
-        if (@file_put_contents($destMetaFile, json_encode($destMetadata, JSON_PRETTY_PRINT), LOCK_EX) === false) {
+        if (!self::saveCopiedMetadata($destMetaFile, $destMetadata)) {
             $errors[] = "Failed to update destination metadata.";
         }
 
@@ -1379,16 +1395,15 @@ class FileModel
         }
 
         // Remove deleted file entries from folder metadata.
-        if (file_exists($metadataFile)) {
-            $metadata = json_decode(file_get_contents($metadataFile), true);
-            if (is_array($metadata)) {
-                $removedFiles = array_merge($movedToTrash, $deletedPermanent);
+        $removedFiles = array_merge($movedToTrash, $deletedPermanent);
+        if ($removedFiles && is_file($metadataFile)) {
+            $removed = MetadataPath::update($metadataFile, static function (array &$metadata) use ($removedFiles): void {
                 foreach ($removedFiles as $delFile) {
-                    if (isset($metadata[$delFile])) {
-                        unset($metadata[$delFile]);
-                    }
+                    unset($metadata[$delFile]);
                 }
-                file_put_contents($metadataFile, json_encode($metadata, JSON_PRETTY_PRINT), LOCK_EX);
+            });
+            if (!$removed) {
+                $errors[] = 'Failed to update folder metadata.';
             }
         }
 
@@ -1744,6 +1759,7 @@ class FileModel
             $filePath = rtrim($targetDir, '/\\') . DIRECTORY_SEPARATOR . $fileName;
         }
 
+        $existing = $storage->stat($filePath) !== null;
         if (is_resource($content)) {
             if ($isLocal) {
                 $out = fopen($filePath, 'wb');
@@ -1778,22 +1794,22 @@ class FileModel
         // Metadata
         $metadataFilePath = self::getMetadataFilePath($folder);
 
-        $metadata = file_exists($metadataFilePath) ? (json_decode(file_get_contents($metadataFilePath), true) ?: []) : [];
-
         $currentTime = date(DATE_TIME_FORMAT);
         $uploader = $uploader ?? ($_SESSION['username'] ?? "Unknown");
 
-        if (isset($metadata[$fileName])) {
-            $metadata[$fileName]['modified'] = $currentTime;
-        } else {
-            $metadata[$fileName] = [
-                "uploaded" => $currentTime,
-                "modified" => $currentTime,
-                "uploader" => $uploader
-            ];
-        }
-
-        if (file_put_contents($metadataFilePath, json_encode($metadata, JSON_PRETTY_PRINT), LOCK_EX) === false) {
+        $saved = MetadataPath::update($metadataFilePath, static function (array &$metadata) use (
+            $existing,
+            $fileName,
+            $currentTime,
+            $uploader
+        ): void {
+            if ($existing && is_array($metadata[$fileName] ?? null)) {
+                $metadata[$fileName]['modified'] = $currentTime;
+            } else {
+                $metadata[$fileName] = ['uploaded' => $currentTime, 'modified' => $currentTime, 'uploader' => $uploader];
+            }
+        });
+        if (!$saved) {
             return ["error" => "Failed to update metadata"];
         }
 
@@ -2005,6 +2021,34 @@ class FileModel
         return ['success' => 'Deleted: ' . implode(', ', $deleted)];
     }
 
+    /** Resolve the authorized logical folder without following links below the storage root. */
+    public static function archiveDownloadFolder(string $uploadRoot, string $folder): ?string
+    {
+        $base = realpath($uploadRoot);
+        if ($base === false || !is_dir($base)) {
+            return null;
+        }
+        if ($folder === 'root' || $folder === '') {
+            return $base;
+        }
+        if (
+            !LogicalPathPolicy::isSafeFolder($folder)
+            || str_contains($folder, '..')
+            || ACL::isInternalFolder($folder)
+            || self::archivePathContainsSymlink($base, $folder)
+        ) {
+            return null;
+        }
+        $resolved = realpath($base . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $folder));
+        if (
+            $resolved === false || !is_dir($resolved) || !self::pathIsWithinRoot($resolved, $base)
+            || ACL::isInternalFolder(substr($resolved, strlen($base)))
+        ) {
+            return null;
+        }
+        return $resolved;
+    }
+
     /**
      * Creates a ZIP archive of the specified files from a given folder.
      *
@@ -2032,33 +2076,9 @@ class FileModel
             }
         }
 
-        // Normalize and validate target folder
-        $folder = trim((string)$folder) ?: 'root';
-        $baseDir = realpath(self::uploadRoot());
-        if ($baseDir === false) {
-            return ["error" => "Uploads directory not configured correctly."];
-        }
-
-        if ($folder === 'root' || $folder === "") {
-            $folderPathReal = $baseDir;
-        } else {
-            if (strpos($folder, '..') !== false) {
-                return ["error" => "Invalid folder name."];
-            }
-            $parts = explode('/', trim($folder, "/\\ "));
-            foreach ($parts as $part) {
-                if ($part === '' || !preg_match(REGEX_FOLDER_NAME, $part)) {
-                    return ["error" => "Invalid folder name."];
-                }
-            }
-            $folderPath = rtrim(self::uploadRoot(), '/\\') . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts);
-            $folderPathReal = realpath($folderPath);
-            if (
-                $folderPathReal === false || !self::pathIsWithinRoot($folderPathReal, $baseDir)
-                || ACL::isInternalFolder(substr($folderPathReal, strlen($baseDir)))
-            ) {
-                return ["error" => "Folder not found."];
-            }
+        $folderPathReal = self::archiveDownloadFolder(self::uploadRoot(), trim((string)$folder));
+        if ($folderPathReal === null) {
+            return ["error" => "Folder not found."];
         }
 
         // Collect files to zip (only regular files in the chosen folder)
@@ -2134,7 +2154,7 @@ class FileModel
 
     /**
      * Extracts archive files from the specified folder.
-     * Supports ZIP via ZipArchive and other formats via 7z (RAR extraction prefers unar when available).
+     * Supports ZIP via ZipArchive and other formats via 7-Zip.
      *
      * @param string $folder The folder from which archives will be extracted (e.g., "root" or a subfolder).
      * @param array $files An array of archive file names to extract.
@@ -2207,18 +2227,7 @@ class FileModel
             return ["error" => "Folder not found."];
         }
 
-        // Metadata cache per folder to avoid many reads/writes
-        $metaCache = [];
-        $getMeta = function (string $folderStr) use (&$metaCache) {
-            if (!isset($metaCache[$folderStr])) {
-                $mf = self::getMetadataFilePath($folderStr);
-                $metaCache[$folderStr] = file_exists($mf) ? (json_decode(file_get_contents($mf), true) ?: []) : [];
-            }
-            return $metaCache[$folderStr];
-        };
-        $putMeta = function (string $folderStr, array $meta) use (&$metaCache) {
-            $metaCache[$folderStr] = $meta;
-        };
+        $metadataChanges = [];
 
         $actor = (string)($_SESSION['username'] ?? '');
         $perms = loadUserPermissions($actor) ?: [];
@@ -2272,7 +2281,11 @@ class FileModel
         }
         $ownOnly = !$fullRead && !($perms['bypassOwnership'] ?? (defined('DEFAULT_BYPASS_OWNERSHIP')
             ? DEFAULT_BYPASS_OWNERSHIP : false));
-        $sourceMetadata = $ownOnly ? $getMeta($folderNorm) : [];
+        $sourceMetadata = [];
+        if ($ownOnly) {
+            $mf = self::getMetadataFilePath($folderNorm);
+            $sourceMetadata = is_file($mf) ? (json_decode(file_get_contents($mf), true) ?: []) : [];
+        }
 
         // --- Helpers ---
 
@@ -2330,22 +2343,6 @@ class FileModel
                 return false;
             }
             return UploadNamePolicy::isAllowedForWrite(basename($e));
-        };
-
-        // Generalized metadata stamper: writes to the specified folder's metadata.json
-        $stampMeta = function (string $folderStr, string $basename) use (&$getMeta, &$putMeta, $actor, $now) {
-            $meta = $getMeta($folderStr);
-            if (isset($meta[$basename]) && is_array($meta[$basename])) {
-                // Editing an existing entry must not transfer its ownership or discard its metadata.
-                $meta[$basename]['modified'] = $now;
-            } else {
-                $meta[$basename] = [
-                    'uploaded' => $now,
-                    'modified' => $now,
-                    'uploader' => $actor,
-                ];
-            }
-            $putMeta($folderStr, $meta);
         };
 
         $isRarArchiveName = function (string $name): bool {
@@ -2444,43 +2441,6 @@ class FileModel
             return null;
         };
 
-        $unarBin = null;
-        $findUnar = function () use (&$unarBin, $archiveExecAvailable): ?string {
-            if ($unarBin !== null) {
-                return $unarBin ?: null;
-            }
-            if (!$archiveExecAvailable) {
-                $unarBin = '';
-                return null;
-            }
-            $candidates = [
-                'unar',
-                '/usr/bin/unar',
-                '/usr/local/bin/unar',
-                '/bin/unar',
-            ];
-            foreach ($candidates as $bin) {
-                if ($bin === '') {
-                    continue;
-                }
-                if (str_contains($bin, '/')) {
-                    if (is_file($bin) && is_executable($bin)) {
-                        $unarBin = $bin;
-                        return $unarBin;
-                    }
-                } else {
-                    $out = [];
-                    $rc = 1;
-                    @exec('command -v ' . escapeshellarg($bin) . ' 2>/dev/null', $out, $rc);
-                    if ($rc === 0 && !empty($out[0])) {
-                        $unarBin = trim($out[0]);
-                        return $unarBin;
-                    }
-                }
-            }
-            $unarBin = '';
-            return null;
-        };
 
         $sevenZipErrorDetail = function (array $lines): string {
             $fallback = '';
@@ -2524,42 +2484,10 @@ class FileModel
             return '';
         };
 
-        $unarErrorDetail = function (array $lines): string {
-            $fallback = '';
-            for ($i = count($lines) - 1; $i >= 0; $i--) {
-                $line = trim((string)$lines[$i]);
-                if ($line === '') {
-                    continue;
-                }
-                $lower = strtolower($line);
-                if (
-                    str_contains($lower, 'error')
-                    || str_contains($lower, 'warning')
-                    || str_contains($lower, 'unsupported')
-                    || str_contains($lower, 'cannot')
-                    || str_contains($lower, "can't")
-                ) {
-                    if (strlen($line) > 200) {
-                        $line = substr($line, 0, 200) . '...';
-                    }
-                    return $line;
-                }
-                if ($fallback === '') {
-                    $fallback = $line;
-                }
-            }
-            if ($fallback !== '') {
-                if (strlen($fallback) > 200) {
-                    $fallback = substr($fallback, 0, 200) . '...';
-                }
-                return $fallback;
-            }
-            return '';
-        };
 
-        $stampExtractedFiles = function (array $allowedFiles) use ($folderPathReal, $folderNorm, $stampMeta, &$extractedFiles): int {
+        $stampExtractedFiles = function (array $placement) use ($folderPathReal, $folderNorm, &$metadataChanges, &$extractedFiles): int {
             $found = 0;
-            foreach ($allowedFiles as $entryName) {
+            foreach ($placement['placed'] as $entryName) {
                 // Normalize entry path for filesystem checks
                 $entryFsRel = str_replace(['\\'], '/', $entryName);
                 $entryFsRel = ltrim($entryFsRel, '/'); // ensure relative
@@ -2577,7 +2505,7 @@ class FileModel
                 // Decide which folder's metadata to update:
                 // - top-level files -> $folderNorm
                 // - nested files    -> corresponding "<folderNorm>/<sub/dir>" (or "sub/dir" if folderNorm is 'root')
-                $relDir = str_replace('\\', '/', trim(dirname($entryFsRel), '.'));
+                $relDir = str_replace('\\', '/', dirname($entryFsRel));
                 $relDir = ($relDir === '.' ? '' : trim($relDir, '/'));
 
                 $targetFolderNorm = ($relDir === '' || $relDir === '.')
@@ -2592,7 +2520,7 @@ class FileModel
                     if ($relDir === '' || $relDir === '.') {
                         $extractedFiles[] = $basename;
                     }
-                    $stampMeta($targetFolderNorm, $basename);
+                    $metadataChanges[$targetFolderNorm][$basename] ??= isset($placement['replaced'][$entryName]);
                 }
             }
             return $found;
@@ -2962,7 +2890,7 @@ class FileModel
                     $allSuccess = false;
                 }
 
-                $extractedCount = $stampExtractedFiles($placement['placed']);
+                $extractedCount = $stampExtractedFiles($placement);
                 if ($extractedCount === 0) {
                     $errors[] = "Failed to extract $archiveBase: no valid files could be extracted.";
                     $allSuccess = false;
@@ -3249,80 +3177,43 @@ class FileModel
                     continue;
                 }
 
-                $unar = $isRarArchive ? $findUnar() : null;
-                $usedUnar = false;
-                $extractCode = 0;
+                // Use the same extractor for listing and unpacking the approved entries.
                 $extractDetail = '';
                 $extractRoot = $workspace;
 
-                if ($unar) {
-                    $usedUnar = true;
-                    $unarOut = [];
-                    $unarCode = 1;
-                    $unarCmd = escapeshellarg($unar) . ' -o ' . escapeshellarg($workspace) . ' ' . escapeshellarg($archivePath);
-                    @exec($unarCmd, $unarOut, $unarCode);
-                    if ($unarCode !== 0) {
-                        $detail = $unarErrorDetail($unarOut);
-                        $errors[] = $detail !== ''
-                            ? "Failed to extract $archiveBase: $detail"
-                            : "Failed to extract $archiveBase.";
-                        $allSuccess = false;
-                        self::removeArchiveWorkspace($workspace);
-                        continue;
-                    }
-
-                    $entries = array_values(array_diff(@scandir($workspace) ?: [], ['.', '..']));
-                    if (count($entries) === 1) {
-                        $single = $workspace . DIRECTORY_SEPARATOR . $entries[0];
-                        clearstatcache(true, $single);
-                        if (!is_link($single) && is_dir($single)) {
-                            $singleReal = realpath($single);
-                            $workspaceReal = realpath($workspace);
-                            if (
-                                $singleReal !== false
-                                && $workspaceReal !== false
-                                && self::pathIsWithinRoot($singleReal, $workspaceReal)
-                            ) {
-                                $extractRoot = $singleReal;
-                            }
-                        }
-                    }
-                } else {
-                    $listFile = tempnam($workDir, '7zlist-');
-                    if ($listFile === false) {
-                        $errors[] = "Failed to prepare archive extract list for $archiveBase.";
-                        $allSuccess = false;
-                        self::removeArchiveWorkspace($workspace);
-                        continue;
-                    }
-                    $extractEntries = $allowedFiles ?: $allowedEntries;
-                    if (file_put_contents($listFile, implode("\n", $extractEntries) . "\n", LOCK_EX) === false) {
-                        @unlink($listFile);
-                        $errors[] = "Failed to write archive extract list for $archiveBase.";
-                        $allSuccess = false;
-                        self::removeArchiveWorkspace($workspace);
-                        continue;
-                    }
-
-                    $outDirArg = '-o' . $workspace;
-                    $extractCmd = escapeshellarg($sevenZip) . ' x -y -aoa -bd -spd ' . escapeshellarg($outDirArg) . ' ' . escapeshellarg($archivePath) . ' ' . escapeshellarg('-i@' . $listFile);
-                    $extractOut = [];
-                    $extractCode = 1;
-                    @exec($extractCmd, $extractOut, $extractCode);
+                $listFile = tempnam($workDir, '7zlist-');
+                if ($listFile === false) {
+                    $errors[] = "Failed to prepare archive extract list for $archiveBase.";
+                    $allSuccess = false;
+                    self::removeArchiveWorkspace($workspace);
+                    continue;
+                }
+                $extractEntries = $allowedFiles ?: $allowedEntries;
+                if (file_put_contents($listFile, implode("\n", $extractEntries) . "\n", LOCK_EX) === false) {
                     @unlink($listFile);
+                    $errors[] = "Failed to write archive extract list for $archiveBase.";
+                    $allSuccess = false;
+                    self::removeArchiveWorkspace($workspace);
+                    continue;
+                }
 
-                    if ($extractCode !== 0) {
-                        $detail = $sevenZipErrorDetail($extractOut);
-                        $extractDetail = $detail !== '' ? $detail : 'Archive extracted with warnings.';
-                    }
+                $outDirArg = '-o' . $workspace;
+                $extractCmd = escapeshellarg($sevenZip) . ' x -y -aoa -bd -spd ' . escapeshellarg($outDirArg) . ' ' . escapeshellarg($archivePath) . ' ' . escapeshellarg('-i@' . $listFile);
+                $extractOut = [];
+                $extractCode = 1;
+                @exec($extractCmd, $extractOut, $extractCode);
+                @unlink($listFile);
+
+                if ($extractCode !== 0) {
+                    $detail = $sevenZipErrorDetail($extractOut);
+                    $extractDetail = $detail !== '' ? $detail : 'Archive extracted with warnings.';
                 }
 
                 if ($isRarArchive) {
                     $sizeMismatches = $detectSizeMismatches($extractRoot, $workspace, $expectedSizes);
                     if (!empty($sizeMismatches)) {
                         $count = count($sizeMismatches);
-                        $suffix = $usedUnar ? '' : ' Install unar for RAR archives.';
-                        $errors[] = "Failed to extract $archiveBase: {$count} file" . ($count === 1 ? '' : 's') . " extracted with incorrect sizes.{$suffix}";
+                        $errors[] = "Failed to extract $archiveBase: {$count} file" . ($count === 1 ? '' : 's') . " extracted with incorrect sizes. Check that 7-Zip supports this RAR format.";
                         $allSuccess = false;
                         self::removeArchiveWorkspace($workspace);
                         continue;
@@ -3355,7 +3246,7 @@ class FileModel
                     $allSuccess = false;
                 }
 
-                $extractedCount = $stampExtractedFiles($placement['placed']);
+                $extractedCount = $stampExtractedFiles($placement);
                 if ($extractedCount === 0) {
                     $reason = $extractDetail !== '' ? $extractDetail : 'no valid files could be extracted.';
                     $errors[] = "Failed to extract $archiveBase: $reason";
@@ -3368,7 +3259,7 @@ class FileModel
                 if ($skippedBlocked > 0) {
                     $warnings[] = "$archiveBase: skipped {$skippedBlocked} blocked file type" . ($skippedBlocked === 1 ? '' : 's') . ".";
                 }
-                if (!$usedUnar && $extractDetail !== '') {
+                if ($extractDetail !== '') {
                     $warnings[] = "$archiveBase: " . $extractDetail;
                 }
             } finally {
@@ -3379,12 +3270,21 @@ class FileModel
         }
 
         // Persist metadata for any touched folder(s)
-        foreach ($metaCache as $folderStr => $meta) {
+        foreach ($metadataChanges as $folderStr => $names) {
             $metadataFile = self::getMetadataFilePath($folderStr);
             if (!is_dir(dirname($metadataFile))) {
                 @mkdir(dirname($metadataFile), 0775, true);
             }
-            if (file_put_contents($metadataFile, json_encode($meta, JSON_PRETTY_PRINT), LOCK_EX) === false) {
+            $saved = MetadataPath::update($metadataFile, static function (array &$metadata) use ($names, $now, $actor): void {
+                foreach ($names as $name => $replaced) {
+                    if ($replaced && is_array($metadata[$name] ?? null)) {
+                        $metadata[$name]['modified'] = $now;
+                    } else {
+                        $metadata[$name] = ['uploaded' => $now, 'modified' => $now, 'uploader' => $actor];
+                    }
+                }
+            });
+            if (!$saved) {
                 $errors[] = "Failed to update metadata for {$folderStr}.";
                 $allSuccess = false;
             }
@@ -4905,20 +4805,11 @@ class FileModel
         // 5) write metadata
         $metaPath = self::getMetadataFilePath($folder);
 
-        $collection = [];
-        if (file_exists($metaPath)) {
-            $json = file_get_contents($metaPath);
-            $collection = json_decode($json, true) ?: [];
-        }
-
         $now = date(DATE_TIME_FORMAT);
-        $collection[$filename] = [
-            'uploaded' => $now,
-            'modified' => $now,
-            'uploader' => $uploader
-        ];
-
-        if (false === file_put_contents($metaPath, json_encode($collection, JSON_PRETTY_PRINT), LOCK_EX)) {
+        $saved = MetadataPath::update($metaPath, static function (array &$collection) use ($filename, $now, $uploader): void {
+            $collection[$filename] = ['uploaded' => $now, 'modified' => $now, 'uploader' => $uploader];
+        });
+        if (!$saved) {
             return ['success' => false, 'error' => 'Failed to update metadata', 'code' => 500];
         }
 

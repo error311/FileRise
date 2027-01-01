@@ -42,6 +42,37 @@ final class MetadataPath
         return $encodedPath;
     }
 
+    /** Read and update the current folder records under the same lock used by file shares. */
+    public static function update(string $path, callable $change): bool
+    {
+        $handle = @fopen($path, 'c+b');
+        if ($handle === false) {
+            return false;
+        }
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                return false;
+            }
+            $raw = stream_get_contents($handle);
+            if ($raw === false) {
+                return false;
+            }
+            $records = trim($raw) === '' ? [] : json_decode($raw, true);
+            if (!is_array($records)) {
+                return false;
+            }
+            $change($records);
+            $json = json_encode($records, JSON_PRETTY_PRINT);
+            if (!is_string($json) || !rewind($handle)) {
+                return false;
+            }
+            $length = strlen($json);
+            return fwrite($handle, $json) === $length && ftruncate($handle, $length) && fflush($handle);
+        } finally {
+            fclose($handle);
+        }
+    }
+
     public static function encodedFileName(string $folder): string
     {
         $folder = self::folderKey($folder);
