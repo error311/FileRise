@@ -1,5 +1,42 @@
 # Changelog
 
+## Changes 01/02/2027 (v3.54.0)
+
+`release(v3.54.0): automatic folder refresh, storage safeguards and Docker updates`
+
+**Automatic folder refresh**
+
+- When you upload, move, copy, rename or delete a file on one device, FileRise updates the same folder on your other device.
+- Creating, renaming, copying, moving or deleting a subfolder updates the open folder’s list, folder strip and sidebar branch. Other expanded branches stay open.
+- FileRise checks the active folder every 15 seconds while the tab is visible and when you return to it. If nothing has changed, it skips reloading the file list. Checks pause during inline renames and uploads.
+- Automatic refresh is available for local storage with full View access. Remote sources and folders where you have only View Own access still use manual refresh.
+
+**Security**
+
+- Strengthened validation of archive contents before extraction.
+- Strengthened path checks for local file and folder operations, including copies, moves, saves and uploads.
+- When FileRise Pro is installed, FileRise verifies its startup files before loading the add-on. Core-only installations are unaffected.
+
+We recommend upgrading all installations.
+
+**Fixes**
+
+- Fixed a false failure message after successfully extracting an archive containing only empty folders.
+- Fixed a browser error that could occur when switching folders during a refresh.
+
+**Docker**
+
+- The official image now runs Ubuntu 26.04 LTS with PHP 8.5 and includes 7-Zip 26.00 with RAR support. Manual installations still support PHP 8.3 and later.
+- PHP errors now use the configured Apache error log.
+
+**Upgrade notes**
+
+- **Docker users** should keep their existing data volumes and encryption keys. If you mount custom PHP settings, change the container path from `/etc/php/8.3/apache2/conf.d/` to `/etc/php/8.5/apache2/conf.d/`.
+- **Pro users** with an unmodified official 1.10.0 installation need no migration. If an older, incomplete or modified bundle is disabled, the registered administrator can reinstall the original 1.10.0 ZIP under Admin → FileRise Pro. This preserves the license and Pro data.
+- If FileRise rejects an archive, repack it with regular files and unique paths.
+
+---
+
 ## Changes 1/1/2027 (v3.53.0)
 
 `release(v3.53.0): improve archive extraction consistency`

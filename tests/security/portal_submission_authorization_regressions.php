@@ -79,7 +79,6 @@ file_put_contents(
     "portal_user:unused:0\nother_owner:unused:0\n",
     LOCK_EX
 );
-file_put_contents($proDir . 'bootstrap_pro.php', "<?php\ndefine('FR_PRO_ACTIVE', true);\n", LOCK_EX);
 file_put_contents(
     $proDir . 'ProPortals.php',
     <<<'PHP'
@@ -156,6 +155,7 @@ file_put_contents(
     LOCK_EX
 );
 
+define('FR_PRO_ACTIVE', true);
 require_once $baseDir . '/config/config.php';
 require_once $baseDir . '/src/FileRise/Domain/ProPortalsApiService.php';
 

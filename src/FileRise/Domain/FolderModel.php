@@ -1217,6 +1217,9 @@ class FolderModel
             $dir      = $base . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $parts);
         }
 
+        if ($isLocal && !FS::isLinkFreePath($base, $dir)) {
+            return [null, $relative, "Invalid folder path."];
+        }
         $dirStat = $isLocal ? null : $storage->stat($dir);
         $dirExists = $isLocal ? is_dir($dir) : ($dirStat !== null && ($dirStat['type'] ?? '') === 'dir');
         if (!$dirExists) {
@@ -1322,6 +1325,9 @@ class FolderModel
                 }
 
                 $childAbs = $abs . DIRECTORY_SEPARATOR . $name;
+                if ($storage->isLocal() && is_link($childAbs)) {
+                    return ['error' => 'Cannot copy a folder containing symbolic links.'];
+                }
                 $stat = $storage->stat($childAbs);
                 if (!$stat) {
                     continue;
@@ -1435,17 +1441,17 @@ class FolderModel
         }
 
         $targetAbs = rtrim($dstParentAbs, "/\\") . DIRECTORY_SEPARATOR . $targetName;
-        if ($dstStorage->stat($targetAbs) !== null) {
+        if (($dstStorage->isLocal() && is_link($targetAbs)) || $dstStorage->stat($targetAbs) !== null) {
             return ['error' => 'Destination folder already exists.'];
-        }
-        if (!$dstStorage->mkdir($targetAbs, 0775, true)) {
-            return ['error' => 'Failed to create destination folder.'];
         }
 
         [$maxFiles, $maxBytes, $maxDepth] = self::getCopyTreeLimits();
         $scan = self::scanFolderTreeForCopy($srcStorage, $srcAbs, $maxFiles, $maxBytes, $maxDepth);
         if (isset($scan['error'])) {
             return ['error' => $scan['error']];
+        }
+        if (!$dstStorage->mkdir($targetAbs, 0775, true)) {
+            return ['error' => 'Failed to create destination folder.'];
         }
 
         $folders = $scan['folders'] ?? [''];

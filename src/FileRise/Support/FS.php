@@ -140,6 +140,40 @@ final class FS
         return $len > 0 && $len <= 255;
     }
 
+    /**
+     * Trust the configured root, but never redirect a logical ACL path below it.
+     * Check each component before mkdir or realpath, including dangling links.
+     */
+    public static function isLinkFreePath(string $root, string $path): bool
+    {
+        if ($root === '' || $path === '' || str_contains($path, "\0")) {
+            return false;
+        }
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $root = str_replace('/', '\\', $root);
+            $path = str_replace('/', '\\', $path);
+        }
+        $root = rtrim($root, DIRECTORY_SEPARATOR);
+        $path = rtrim($path, DIRECTORY_SEPARATOR);
+        if ($path === $root) {
+            return true;
+        }
+        if (!str_starts_with($path, $root . DIRECTORY_SEPARATOR)) {
+            return false;
+        }
+        $current = $root;
+        foreach (explode(DIRECTORY_SEPARATOR, substr($path, strlen($root) + 1)) as $part) {
+            if ($part === '' || $part === '.' || $part === '..') {
+                return false;
+            }
+            $current .= DIRECTORY_SEPARATOR . $part;
+            if (is_link($current)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** realpath($p) and ensure it remains inside $base (defends symlink escape). */
     public static function safeReal(string $baseReal, string $p): ?string
     {

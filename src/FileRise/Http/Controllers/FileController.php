@@ -5385,6 +5385,22 @@ class FileController
                     return;
                 }
 
+                // Check only after source and folder authorization. A folder-wide change
+                // signal would reveal other users' activity to a View Own account.
+                $watch = $_GET['watch'] ?? '';
+                $revision = null;
+                if ($watch === 'check' || $watch === 'start') {
+                    header('Cache-Control: private, no-store');
+                    if ($fullView && $storage->isLocal()) {
+                        // Sample before listing so a change during the scan is seen on the next check.
+                        $revision = FileModel::localFolderRevision($folder);
+                    }
+                    if ($watch === 'check') {
+                        echo json_encode(['revision' => $revision]);
+                        return;
+                    }
+                }
+
                 // Fetch the list
                 $listOptions = [
                     'includeContent' => $includeContent,
@@ -5421,6 +5437,10 @@ class FileController
                     http_response_code(400);
                     echo json_encode($result);
                     return;
+                }
+
+                if ($revision !== null) {
+                    $result['revision'] = $revision;
                 }
 
                 // ---- Apply own-only filter if user does NOT have full view ----

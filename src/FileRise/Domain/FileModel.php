@@ -298,7 +298,7 @@ class FileModel
     }
 
     /**
-     * @return array{placed:array<int,string>,failed:array<int,string>}
+     * @return array{placed:array<int,string>,directories:int,failed:array<int,string>,replaced:array<string,bool>}
      */
     private static function placeArchiveFiles(
         string $sourceRoot,
@@ -320,10 +320,11 @@ class FileModel
             || is_link($workspace)
             || !self::pathIsWithinRoot($sourceRootReal, $workspaceReal)
         ) {
-            return ['placed' => [], 'failed' => array_values($files)];
+            return ['placed' => [], 'directories' => 0, 'failed' => array_values($allowedEntries), 'replaced' => []];
         }
 
         $failed = [];
+        $directories = 0;
         foreach ($allowedEntries as $entryName) {
             if (!str_ends_with(str_replace('\\', '/', (string)$entryName), '/')) {
                 continue;
@@ -334,6 +335,8 @@ class FileModel
             }
             if (self::ensureArchiveDestinationDirectory($destinationReal, $relative, $authorize, $createdDirectories) === null) {
                 $failed[] = $relative;
+            } else {
+                $directories++;
             }
         }
 
@@ -349,8 +352,11 @@ class FileModel
             $source = $sourceRootReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
             clearstatcache(true, $source);
             $sourceReal = realpath($source);
+            $sourceStat = @lstat($source);
             if (
                 $sourceReal === false
+                || $sourceStat === false
+                || ($sourceStat['nlink'] ?? 0) !== 1
                 || self::archivePathContainsSymlink($sourceRootReal, $relative)
                 || !is_file($sourceReal)
                 || !self::pathIsWithinRoot($sourceReal, $workspaceReal)
@@ -471,6 +477,7 @@ class FileModel
 
         return [
             'placed' => array_values(array_unique($placed)),
+            'directories' => $directories,
             'replaced' => $replaced,
             'failed' => array_values(array_unique($failed)),
         ];
@@ -579,6 +586,9 @@ class FileModel
             ? $base
             : $base . DIRECTORY_SEPARATOR . trim($folder, "/\\ ");
 
+        if ($isLocal && !FS::isLinkFreePath($base, $dir)) {
+            return [null, "Invalid folder path."];
+        }
         if ($isLocal && $create) {
             $ancestor = self::nearestExistingAncestorRealPath($dir);
             if (
@@ -634,6 +644,9 @@ class FileModel
             ? $base
             : $base . DIRECTORY_SEPARATOR . trim($folder, "/\\ ");
 
+        if ($isLocal && !FS::isLinkFreePath($base, $dir)) {
+            return [null, "Invalid folder path."];
+        }
         if ($isLocal && $create) {
             $ancestor = self::nearestExistingAncestorRealPath($dir);
             if (
@@ -732,6 +745,10 @@ class FileModel
             $destPath = $destDir . $basename;
 
             clearstatcache();
+            if ($isLocal && (is_link($srcPath) || is_link($destPath))) {
+                $errors[] = "$originalName has an invalid file path.";
+                continue;
+            }
             $stat = $storage->stat($srcPath);
             if ($stat === null) {
                 $errors[] = "$originalName does not exist in source.";
@@ -834,7 +851,7 @@ class FileModel
     {
         $fullPath = $destDir . $fileName;
         clearstatcache(true, $fullPath);
-        if ($storage->stat($fullPath) === null) {
+        if ((!$storage->isLocal() || !is_link($fullPath)) && $storage->stat($fullPath) === null) {
             return $fileName;
         }
         $basename = pathinfo($fileName, PATHINFO_FILENAME);
@@ -845,7 +862,7 @@ class FileModel
             $newFullPath = $destDir . $newName;
             clearstatcache(true, $newFullPath);
             $counter++;
-        } while ($storage->stat($destDir . $newName) !== null);
+        } while (($storage->isLocal() && is_link($newFullPath)) || $storage->stat($newFullPath) !== null);
         return $newName;
     }
 
@@ -1010,6 +1027,10 @@ class FileModel
             $destPath = $destDir . $basename;
 
             clearstatcache();
+            if (($srcStorage->isLocal() && is_link($srcPath)) || ($dstStorage->isLocal() && is_link($destPath))) {
+                $errors[] = "$originalName has an invalid file path.";
+                continue;
+            }
             $stat = $srcStorage->stat($srcPath);
             if ($stat === null || ($stat['type'] ?? '') !== 'file') {
                 $errors[] = "$originalName does not exist in source.";
@@ -1155,6 +1176,10 @@ class FileModel
             $destPath = $destDir . $basename;
 
             clearstatcache();
+            if (($srcStorage->isLocal() && is_link($srcPath)) || ($dstStorage->isLocal() && is_link($destPath))) {
+                $errors[] = "$originalName has an invalid file path.";
+                continue;
+            }
             $stat = $srcStorage->stat($srcPath);
             if ($stat === null || ($stat['type'] ?? '') !== 'file') {
                 $errors[] = "$originalName does not exist in source.";
@@ -1507,6 +1532,10 @@ class FileModel
             $destPath = $destDir . $basename;
 
             clearstatcache();
+            if ($isLocal && (is_link($srcPath) || is_link($destPath))) {
+                $errors[] = "$originalName has an invalid file path.";
+                continue;
+            }
             $stat = $storage->stat($srcPath);
             if ($stat === null || ($stat['type'] ?? '') !== 'file') {
                 $errors[] = "$originalName is not a file.";
@@ -1736,6 +1765,9 @@ class FileModel
             : rtrim($root, '/\\') . DIRECTORY_SEPARATOR . trim($folder, "/\\ ") . DIRECTORY_SEPARATOR;
 
         if ($isLocal) {
+            if (!FS::isLinkFreePath($root, $targetDir)) {
+                return ["error" => "Invalid folder path"];
+            }
             $ancestor = self::nearestExistingAncestorRealPath($targetDir);
             if ($ancestor === null || !self::pathIsWithinRoot($ancestor, $baseDirReal)) {
                 return ["error" => "Invalid folder path"];
@@ -1755,6 +1787,9 @@ class FileModel
                 return ["error" => "Invalid folder path"];
             }
             $filePath = $targetDirReal . DIRECTORY_SEPARATOR . $fileName;
+            if (is_link($filePath)) {
+                return ["error" => "Invalid file path"];
+            }
         } else {
             $filePath = rtrim($targetDir, '/\\') . DIRECTORY_SEPARATOR . $fileName;
         }
@@ -2561,8 +2596,11 @@ class FileModel
                     continue;
                 }
                 $real = realpath($targetAbs);
+                $targetStat = @lstat($targetAbs);
                 if (
                     $real === false
+                    || $targetStat === false
+                    || ($targetStat['nlink'] ?? 0) !== 1
                     || self::archivePathContainsSymlink($rootReal, $entryFsRel)
                     || !self::pathIsWithinRoot($real, $workspaceReal)
                 ) {
@@ -2891,7 +2929,9 @@ class FileModel
                 }
 
                 $extractedCount = $stampExtractedFiles($placement);
-                if ($extractedCount === 0) {
+                $directoriesOnly = $allowedFiles === [] && $placement['directories'] > 0
+                    && $skippedBlocked === 0 && $skippedSymlinks === 0;
+                if ($extractedCount === 0 && !$directoriesOnly) {
                     $errors[] = "Failed to extract $archiveBase: no valid files could be extracted.";
                     $allSuccess = false;
                     continue;
@@ -2952,13 +2992,14 @@ class FileModel
 
                 $unsafe = false;
                 $unsafeReason = '';
-                $skippedSymlinks = 0;
                 $skippedBlocked = 0;
                 $totalUncompressed = 0;
                 $fileCount = 0;
                 $allowedEntries = [];
                 $allowedFiles = [];
                 $expectedSizes = [];
+                $entryKinds = [];
+                $requiredDirectories = [];
                 $curPath = null;
                 $curIsDir = false;
                 $curSize = 0;
@@ -2975,10 +3016,11 @@ class FileModel
                     &$allowedEntries,
                     &$allowedFiles,
                     &$expectedSizes,
+                    &$entryKinds,
+                    &$requiredDirectories,
                     &$curType,
                     &$unsafe,
                     &$unsafeReason,
-                    &$skippedSymlinks,
                     &$skippedBlocked,
                     &$totalUncompressed,
                     &$fileCount,
@@ -2998,13 +3040,21 @@ class FileModel
                     $isDir = $curIsDir;
                     $size = $curSize;
                     $type = strtolower(trim((string)$curType));
-                    $isLink = $type !== '' ? str_contains($type, 'link') : $curIsLink;
+                    $isLink = $curIsLink || str_contains($type, 'link');
 
                     $curPath = null;
                     $curIsDir = false;
                     $curSize = 0;
                     $curIsLink = false;
                     $curType = '';
+
+                    // An include-list entry can also select descendants. Reject links
+                    // anywhere in the archive, including hidden or blocked entries.
+                    if ($isLink) {
+                        $unsafe = true;
+                        $unsafeReason = 'Archive contains symbolic, hard or copy links.';
+                        return;
+                    }
 
                     $name = str_replace('\\', '/', $name);
                     if ($name === '' || preg_match('/[\\r\\n]/', $name)) {
@@ -3028,11 +3078,31 @@ class FileModel
                         }
                         return;
                     }
-                    if ($SKIP_DOTFILES && $isHiddenDotPath($name)) {
-                        return; // ignore hidden entries
+                    $entryKey = self::normalizeArchiveEntryPath($name);
+                    if ($entryKey === null) {
+                        $unsafe = true;
+                        $unsafeReason = 'Archive contains invalid entry names.';
+                        return;
                     }
-                    if ($isLink) {
-                        $skippedSymlinks++;
+                    // Validate every name before filtering. A regular file may never
+                    // also name a directory, regardless of archive entry order.
+                    if (isset($entryKinds[$entryKey]) || (!$isDir && isset($requiredDirectories[$entryKey]))) {
+                        $unsafe = true;
+                        $unsafeReason = 'Archive contains duplicate or conflicting entry names.';
+                        return;
+                    }
+                    $entryKinds[$entryKey] = $isDir;
+                    $parent = dirname($entryKey);
+                    while ($parent !== '.') {
+                        if (isset($entryKinds[$parent]) && !$entryKinds[$parent]) {
+                            $unsafe = true;
+                            $unsafeReason = 'Archive contains conflicting file and directory names.';
+                            return;
+                        }
+                        $requiredDirectories[$parent] = true;
+                        $parent = dirname($parent);
+                    }
+                    if ($SKIP_DOTFILES && $isHiddenDotPath($name)) {
                         return;
                     }
 
@@ -3060,7 +3130,7 @@ class FileModel
                         $allowedFiles[] = $name;
                         $expectedSizes[$name] = $size;
                     }
-                    $allowedEntries[] = $name;
+                    $allowedEntries[] = $isDir ? rtrim($name, '/') . '/' : $name;
                 };
 
                 foreach ($listOut as $line) {
@@ -3102,38 +3172,18 @@ class FileModel
                     }
                     if (strpos($line, 'Attributes = ') === 0) {
                         $attr = strtolower(trim(substr($line, 13)));
-                        if ($attr !== '' && $attr[0] === 'l') {
+                        // 7z entries can expose directory status only in Attributes.
+                        $curIsDir = $curIsDir || preg_match('/(^|\s)d/', $attr) === 1;
+                        if (preg_match('/(^|\s)l[rwxst-]{9}(\s|$)/', $attr) || str_starts_with($attr, 'l')) {
                             $curIsLink = true;
                         }
                         continue;
                     }
-                    if (strpos($line, 'Link = ') === 0) {
-                        $linkTarget = trim(substr($line, 7));
-                        $linkTargetLower = strtolower($linkTarget);
-                        if (
-                            $linkTarget !== ''
-                            && $linkTarget !== '-'
-                            && $linkTargetLower !== 'none'
-                            && $linkTargetLower !== 'false'
-                            && $linkTargetLower !== 'no'
-                            && !ctype_digit($linkTargetLower)
-                        ) {
-                            $curIsLink = true;
-                        }
-                        continue;
-                    }
-                    if (stripos($line, 'Symbolic Link = ') === 0 || stripos($line, 'Symlink = ') === 0) {
+                    if (preg_match('/^(?:Link|Symbolic Link|Symlink|Hard Link|Copy Link) = /i', $line)) {
                         $pos = strpos($line, '=');
                         $linkTarget = ($pos === false) ? '' : trim(substr($line, $pos + 1));
-                        $linkTargetLower = strtolower($linkTarget);
-                        if (
-                            $linkTarget !== ''
-                            && $linkTarget !== '-'
-                            && $linkTargetLower !== 'none'
-                            && $linkTargetLower !== 'false'
-                            && $linkTargetLower !== 'no'
-                            && !ctype_digit($linkTargetLower)
-                        ) {
+                        // Numeric names and words such as "no" are valid link targets.
+                        if ($linkTarget !== '') {
                             $curIsLink = true;
                         }
                         continue;
@@ -3151,8 +3201,6 @@ class FileModel
                 if (empty($allowedEntries)) {
                     if ($skippedBlocked > 0) {
                         $errors[] = "$archiveBase contained only blocked file types.";
-                    } elseif ($skippedSymlinks > 0) {
-                        $errors[] = "$archiveBase contained only symlink entries.";
                     } else {
                         $errors[] = "$archiveBase contained only hidden or unsupported entries.";
                     }
@@ -3188,7 +3236,9 @@ class FileModel
                     self::removeArchiveWorkspace($workspace);
                     continue;
                 }
-                $extractEntries = $allowedFiles ?: $allowedEntries;
+                // Never pass directories to 7-Zip: they select unapproved descendants.
+                // Empty directories are created by placeArchiveFiles after ACL checks.
+                $extractEntries = $allowedFiles;
                 if (file_put_contents($listFile, implode("\n", $extractEntries) . "\n", LOCK_EX) === false) {
                     @unlink($listFile);
                     $errors[] = "Failed to write archive extract list for $archiveBase.";
@@ -3198,10 +3248,12 @@ class FileModel
                 }
 
                 $outDirArg = '-o' . $workspace;
-                $extractCmd = escapeshellarg($sevenZip) . ' x -y -aoa -bd -spd ' . escapeshellarg($outDirArg) . ' ' . escapeshellarg($archivePath) . ' ' . escapeshellarg('-i@' . $listFile);
+                $extractCmd = escapeshellarg($sevenZip) . ' x -y -aoa -bd -spd -ssc ' . escapeshellarg($outDirArg) . ' ' . escapeshellarg($archivePath) . ' ' . escapeshellarg('-i@' . $listFile);
                 $extractOut = [];
-                $extractCode = 1;
-                @exec($extractCmd, $extractOut, $extractCode);
+                $extractCode = 0;
+                if ($extractEntries !== []) {
+                    @exec($extractCmd, $extractOut, $extractCode);
+                }
                 @unlink($listFile);
 
                 if ($extractCode !== 0) {
@@ -3247,14 +3299,12 @@ class FileModel
                 }
 
                 $extractedCount = $stampExtractedFiles($placement);
-                if ($extractedCount === 0) {
+                $directoriesOnly = $allowedFiles === [] && $placement['directories'] > 0 && $skippedBlocked === 0;
+                if ($extractedCount === 0 && !$directoriesOnly) {
                     $reason = $extractDetail !== '' ? $extractDetail : 'no valid files could be extracted.';
                     $errors[] = "Failed to extract $archiveBase: $reason";
                     $allSuccess = false;
                     continue;
-                }
-                if ($skippedSymlinks > 0) {
-                    $warnings[] = "$archiveBase: skipped {$skippedSymlinks} symlink entr" . ($skippedSymlinks === 1 ? 'y' : 'ies') . ".";
                 }
                 if ($skippedBlocked > 0) {
                     $warnings[] = "$archiveBase: skipped {$skippedBlocked} blocked file type" . ($skippedBlocked === 1 ? '' : 's') . ".";
@@ -4337,6 +4387,30 @@ class FileModel
         }
 
         return ["success" => "Tag data saved successfully.", "globalTags" => $globalTags];
+    }
+
+    /** A best-effort change hint for local listings. Never enumerate the directory or read file contents. */
+    public static function localFolderRevision(string $folder): ?string
+    {
+        if (!self::storage()->isLocal()) {
+            return null;
+        }
+        [$directory, $error] = self::resolveFolderPath($folder, false);
+        if ($error || !$directory) {
+            return null;
+        }
+        $dir = @stat($directory);
+        if (!$dir || !is_dir($directory)) {
+            return null;
+        }
+        $metadata = @lstat(self::getMetadataFilePath($folder));
+        $fields = [];
+        foreach ([$dir, $metadata] as $stat) {
+            foreach (['ino', 'mtime', 'ctime', 'size'] as $key) {
+                $fields[] = $stat[$key] ?? 0;
+            }
+        }
+        return hash('sha256', implode(':', $fields));
     }
 
     /**

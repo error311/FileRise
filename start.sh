@@ -175,10 +175,10 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 # 3) Ensure PHP conf dir & set upload limits
-mkdir -p /etc/php/8.3/apache2/conf.d
+mkdir -p /etc/php/8.5/apache2/conf.d
 if [ -n "${TOTAL_UPLOAD_SIZE:-}" ]; then
   echo "🔄 Setting PHP upload limits to ${TOTAL_UPLOAD_SIZE}"
-  cat > /etc/php/8.3/apache2/conf.d/99-custom.ini <<EOF
+  cat > /etc/php/8.5/apache2/conf.d/99-custom.ini <<EOF
 upload_max_filesize = ${TOTAL_UPLOAD_SIZE}
 post_max_size = ${TOTAL_UPLOAD_SIZE}
 EOF

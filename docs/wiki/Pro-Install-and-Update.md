@@ -30,12 +30,16 @@ The application installer accepts the original official **Pro 1.10.0 ZIP**. Both
 
 An unrecognized archive is rejected without changing the installed Pro files. Older or future bundle archives need explicit support in core before they can be installed through the application. Update core before installing a newer Pro release.
 
-Existing Pro installations continue to load without reinstallation. This check does not change licenses or require a new Pro bundle. It applies to application-managed installation, not direct filesystem changes by server administrators.
+### Startup verification and recovery
+
+Starting with core 3.54.0, FileRise checks the top-level PHP files and Composer startup files against the official Pro 1.10.0 release before loading Pro. This includes manual installations and custom bundle directories. Unmodified official 1.10.0 installations need no migration.
+
+If verification fails, Pro stays inactive and core remains available. Back up the bundle and data, then sign in as the registered administrator and upload the original 1.10.0 ZIP under Admin → FileRise Pro. Refresh the panel after installation. Keep the existing license, groups, portals, sources and audit data. If you find unexpected code changes, investigate their cause before resuming service.
 
 ## Manual install or update
 
 1. Confirm your license is saved in Admin -> FileRise Pro (or add `users/proLicense.json`).
-2. Unzip the Pro bundle into your FileRise root so `users/pro/bootstrap_pro.php` exists.
+2. Copy the contents of `src/pro/` from the original ZIP into `users/pro/` or the configured `FR_PRO_BUNDLE_DIR`. Include `vendor/` and preserve the original file contents.
 3. Ensure the web server can read the Pro files.
 4. Refresh the Pro panel and confirm Status: Active.
 

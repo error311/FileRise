@@ -909,7 +909,10 @@ if (!function_exists('fr_pro_api_level_at_least')) {
 }
 
 $proBootstrap = FR_PRO_BUNDLE_DIR . '/bootstrap_pro.php';
-if (@is_file($proBootstrap)) {
+$proPresent = @file_exists($proBootstrap) || @is_link($proBootstrap) || @is_file(FR_PRO_BUNDLE_DIR . '/meta.php');
+define('FR_PRO_BUNDLE_VERIFIED', $proPresent && \FileRise\Support\ProBundleIntegrity::verify(FR_PRO_BUNDLE_DIR));
+define('FR_PRO_INTEGRITY_FAILED', $proPresent && !FR_PRO_BUNDLE_VERIFIED);
+if (FR_PRO_BUNDLE_VERIFIED) {
     require_once $proBootstrap;
 }
 

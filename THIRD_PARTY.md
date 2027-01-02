@@ -75,7 +75,7 @@ Additional system packages bundled in the Docker image:
 
 ### Base image and system packages
 
-The official Docker image is built on **Ubuntu 24.04** and includes common
+The official Docker image is built on **Ubuntu 26.04 LTS** and includes common
 system packages (Apache HTTP Server, PHP, OpenSSL, ClamAV, etc.), each under
 their respective upstream licenses as distributed by Ubuntu.
 

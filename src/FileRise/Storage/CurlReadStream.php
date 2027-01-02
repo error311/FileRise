@@ -54,9 +54,6 @@ final class CurlReadStream
             if (is_resource($stream->buffer)) {
                 @fclose($stream->buffer);
             }
-            if ($easy !== false) {
-                curl_close($easy);
-            }
             if ($multi !== false) {
                 curl_multi_close($multi);
             }
@@ -284,10 +281,7 @@ final class CurlReadStream
         if ($this->multiHandle !== null && $this->easyHandle !== null) {
             @curl_multi_remove_handle($this->multiHandle, $this->easyHandle);
         }
-        if ($this->easyHandle !== null) {
-            curl_close($this->easyHandle);
-            $this->easyHandle = null;
-        }
+        $this->easyHandle = null;
         if ($this->multiHandle !== null) {
             curl_multi_close($this->multiHandle);
             $this->multiHandle = null;

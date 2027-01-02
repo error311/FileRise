@@ -156,7 +156,7 @@ If you open an issue/discussion, please include:
 
 ## Install (Docker – recommended)
 
-The easiest way to run FileRise is the official Docker image.
+The official Docker image includes PHP **8.5** on Ubuntu **26.04 LTS** starting with FileRise 3.54.0. You do not need to install PHP on the host. If you mount custom PHP settings, check the [upgrade guide](docs/wiki/Upgrade-and-Migration.md) for the new container path.
 
 > ✅ **Tip:** For stability, pin a version tag (example: `error311/filerise-docker:vX.Y.Z`) instead of `:latest`. See [Releases](https://github.com/error311/FileRise/releases) for current versions.
 
@@ -295,7 +295,7 @@ Full guide + troubleshooting:
 
 ### Requirements
 
-- PHP **8.3+**
+- PHP **8.3 or newer** for manual installations
 - Linux web server (Apache / Nginx / Caddy + PHP-FPM)
 - PHP extensions: `json`, `curl`, `zip` (and usual defaults)
 - No database required

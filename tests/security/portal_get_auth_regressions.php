@@ -34,6 +34,7 @@ if (getenv('FR_PORTAL_GET_AUTH_CHILD') === '1') {
         echo "\n__STATUS__=" . http_response_code();
     });
 
+    define('FR_PRO_ACTIVE', true);
     require $baseDir . '/public/api/pro/portals/get.php';
     exit(0);
 }
@@ -139,7 +140,6 @@ try {
         "portal_user:unused:0\nauthorized_user:unused:0\nother_portal_user:unused:0\nadmin_user:unused:1\n",
         LOCK_EX
     );
-    file_put_contents($proDir . 'bootstrap_pro.php', "<?php\ndefine('FR_PRO_ACTIVE', true);\n", LOCK_EX);
     file_put_contents(
         $proDir . 'ProPortals.php',
         <<<'PHP'

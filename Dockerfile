@@ -3,7 +3,7 @@
 #############################
 # Source Stage – copy your FileRise app
 #############################
-FROM ubuntu:24.04 AS appsource
+FROM ubuntu:26.04 AS appsource
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates && \
     rm -rf /var/lib/apt/lists/*  # clean up apt cache
@@ -22,7 +22,7 @@ RUN composer install --no-dev --optimize-autoloader  # production-ready autoload
 #############################
 # Final Stage – runtime image
 #############################
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 LABEL by=error311
 
 # No baked-in PERSISTENT_TOKENS_KEY default is shipped in the image.
@@ -65,7 +65,7 @@ RUN set -eux; \
     usermod -g "${PGID}" www-data
 
 # Copy config, code, and vendor
-COPY custom-php.ini /etc/php/8.3/apache2/conf.d/99-app-tuning.ini
+COPY custom-php.ini /etc/php/8.5/apache2/conf.d/99-app-tuning.ini
 COPY --from=appsource /var/www /var/www
 COPY --from=composer /app/vendor /var/www/vendor
 

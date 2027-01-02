@@ -7,6 +7,7 @@ namespace FileRise\Http\Controllers;
 use FileRise\Support\ACL;
 use FileRise\Support\CryptoAtRest;
 use FileRise\Support\PersistentTokensKeyRotation;
+use FileRise\Support\ProBundleIntegrity;
 use FileRise\Support\UploadNamePolicy;
 use FileRise\Support\WorkerLauncher;
 use FileRise\Storage\SourceContext;
@@ -331,7 +332,9 @@ class AdminController
         $proMaxMajor     = $proPayload['maxMajor']  ?? null;
         $instanceId      = self::getInstanceId();
 
-        $legacyBundle = ($isAdmin ? self::detectLegacyProBundle() : ['legacy' => false, 'files' => []]);
+        $legacyBundle = $isAdmin && FR_PRO_BUNDLE_VERIFIED
+            ? self::detectLegacyProBundle()
+            : ['legacy' => false, 'files' => []];
 
         $proInfo = [
             'active'   => (bool)$proActive,
@@ -342,6 +345,7 @@ class AdminController
             'buildEpoch' => $proBuildEpoch,
             'license'  => $licenseString ?: '',
             'primaryAdmin' => (bool)$isPrimaryAdmin,
+            'integrityFailed' => $isPrimaryAdmin && FR_PRO_INTEGRITY_FAILED,
             'plan'        => $proPlan ?: '',
             'expiresAt'   => $proExpiresAt ?: '',
             'updatesUntil' => $proUpdatesUntil ?: '',
@@ -1190,7 +1194,6 @@ class AdminController
                 $bodyText = $resp;
             }
             $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
         } else {
             $ctx = stream_context_create([
                 'http' => [
@@ -2355,6 +2358,10 @@ class AdminController
             if (!is_dir($proDocsDir)) {
                 @mkdir($proDocsDir, 0755, true);
             }
+            $bundleReal = realpath($bundleRoot);
+            if ($bundleReal === false || !is_dir($bundleReal)) {
+                throw new RuntimeException('Pro installation directory is unavailable.', 500);
+            }
 
             // Core Pro classes live inside the bundle dir (./Pro)
             $proCoreRoot = $bundleRoot . DIRECTORY_SEPARATOR . 'Pro';
@@ -2419,19 +2426,29 @@ class AdminController
                     continue;
                 }
 
-                // Track whether we're overwriting an existing file (for reporting only)
-                $wasExisting = is_file($targetPath);
+                // Repair only regular files. Check each parent before creating
+                // subdirectories so a damaged installation cannot redirect writes.
+                $relativePath = substr($targetPath, strlen($bundleRoot) + 1);
+                $parts = explode('/', str_replace(DIRECTORY_SEPARATOR, '/', $relativePath));
+                $leaf = array_pop($parts);
+                $dir = $bundleReal;
+                foreach ($parts as $part) {
+                    $dir .= DIRECTORY_SEPARATOR . $part;
+                    if (is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0755))) {
+                        throw new RuntimeException('Cannot safely prepare the Pro installation directory.', 500);
+                    }
+                }
+                $targetPath = $dir . DIRECTORY_SEPARATOR . $leaf;
+                $stat = @lstat($targetPath);
+                $wasExisting = $stat !== false;
+                if ($wasExisting && (($stat['mode'] & 0170000) !== 0100000 || $stat['nlink'] !== 1)) {
+                    throw new RuntimeException('Remove linked or invalid Pro code paths before reinstalling.', 400);
+                }
 
                 // Read from ZIP entry
                 $stream = $zip->getStream($name);
                 if (!$stream) {
                     continue;
-                }
-
-                $dir = dirname($targetPath);
-                if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-                    fclose($stream);
-                    throw new RuntimeException('Failed to create destination directory for ' . $name, 500);
                 }
 
                 $data = stream_get_contents($stream);
@@ -2445,8 +2462,7 @@ class AdminController
                     $data = str_replace('../FileRisePro/Pro/', 'Pro/', $data);
                 }
 
-                // Always overwrite target file on install/upgrade
-                if (@file_put_contents($targetPath, $data) === false) {
+                if (@file_put_contents($targetPath, $data) !== strlen($data)) {
                     throw new RuntimeException('Failed to write ' . $name, 500);
                 }
 
@@ -2461,6 +2477,11 @@ class AdminController
 
             $zip->close();
             $zipOpened = false;
+
+            clearstatcache(true);
+            if (!ProBundleIntegrity::verify($bundleRoot)) {
+                throw new RuntimeException('Installed Pro files failed verification. Reinstall the official Pro ZIP.', 500);
+            }
 
             $cleanup();
 
@@ -2711,7 +2732,6 @@ class AdminController
                 $ok = curl_exec($ch);
                 $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 $contentType = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-                curl_close($ch);
                 fclose($fp);
 
                 $downloadOk = ($ok !== false && $httpCode === 200);

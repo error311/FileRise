@@ -6,6 +6,7 @@ use FileRise\Support\ACL;
 use FileRise\Support\AuditHook;
 use FileRise\Support\CryptoAtRest;
 use FileRise\Support\EventBus;
+use FileRise\Support\FS;
 use FileRise\Support\LogicalPathPolicy;
 use FileRise\Support\MetadataPath;
 use FileRise\Support\UploadNamePolicy;
@@ -182,6 +183,9 @@ class UploadModel
             if (!preg_match('/^[1-9][0-9]*$/', (string)$item) || (int)$item === $replacedChunk) {
                 continue;
             }
+            if (is_link($tempDir . $item)) {
+                return null;
+            }
             $size = self::measuredFileSize($tempDir . $item);
             if ($size === null || $total > PHP_INT_MAX - $size) {
                 return null;
@@ -275,6 +279,9 @@ class UploadModel
 
     private static function isTargetPathWithinDir(string $targetPath, string $targetDir): bool
     {
+        if (is_link($targetPath)) {
+            return false;
+        }
         $dirReal = realpath($targetDir);
         $parentReal = realpath(dirname($targetPath));
         if ($dirReal === false || $parentReal === false) {
@@ -380,6 +387,12 @@ class UploadModel
     {
         if (ACL::isInternalFolder($folder)) {
             return ['error' => 'Reserved folder name.', 'code' => 403];
+        }
+        if (
+            $folder !== 'root' && self::isLocalSourceType()
+            && !FS::isLinkFreePath(self::uploadRoot(), self::buildStorageDir($folder, ''))
+        ) {
+            return ['error' => 'Invalid upload folder.', 'code' => 403];
         }
 
         if (self::isPublicCreateOnlyUpload($post)) {
@@ -552,13 +565,14 @@ class UploadModel
 
     private static function cleanupResumableTempDirs(string $folderSan, bool $isLocal, bool $remove = true): bool
     {
-        $baseDir = self::stagingRoot($isLocal);
+        $stagingRoot = self::stagingRoot($isLocal);
+        $baseDir = $stagingRoot;
         if ($folderSan !== '') {
             $baseDir = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR
                 . str_replace('/', DIRECTORY_SEPARATOR, $folderSan) . DIRECTORY_SEPARATOR;
         }
         $baseDir = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR;
-        if (!is_dir($baseDir)) {
+        if (!FS::isLinkFreePath($stagingRoot, $baseDir) || !is_dir($baseDir)) {
             return false;
         }
 
@@ -1095,7 +1109,8 @@ class UploadModel
                 return $authorizationError;
             }
 
-            $baseUploadDir = self::stagingRoot($isLocal);
+            $stagingRoot = self::stagingRoot($isLocal);
+            $baseUploadDir = $stagingRoot;
             if ($folderSan !== '') {
                 $baseUploadDir = rtrim($baseUploadDir, '/\\') . DIRECTORY_SEPARATOR
                     . str_replace('/', DIRECTORY_SEPARATOR, $folderSan) . DIRECTORY_SEPARATOR;
@@ -1107,6 +1122,9 @@ class UploadModel
             }
             $chunkFile = $tempDir . $chunkNumber;
 
+            if (!FS::isLinkFreePath($stagingRoot, $chunkFile)) {
+                return ['error' => 'Invalid temporary upload path'];
+            }
             return ['status' => file_exists($chunkFile) ? 'found' : 'not found'];
         }
 
@@ -1166,7 +1184,7 @@ class UploadModel
                 $baseUploadDir = rtrim($baseUploadDir, '/\\') . DIRECTORY_SEPARATOR
                     . str_replace('/', DIRECTORY_SEPARATOR, $folderSan) . DIRECTORY_SEPARATOR;
             }
-            if (!self::ensureDir($baseUploadDir, $createdDirs)) {
+            if (!self::ensureDir($baseUploadDir, $createdDirs, $stagingRoot)) {
                 return ['error' => 'Failed to create upload directory'];
             }
 
@@ -1174,7 +1192,7 @@ class UploadModel
             if ($tempDir === null) {
                 return ['error' => 'Invalid resumable upload request'];
             }
-            if (!self::ensureDir($tempDir, $createdDirs)) {
+            if (!self::ensureDir($tempDir, $createdDirs, $stagingRoot)) {
                 return ['error' => 'Failed to create temporary chunk directory'];
             }
 
@@ -1184,6 +1202,9 @@ class UploadModel
             }
 
             $chunkFile = $tempDir . $chunkNumber;
+            if (is_link($chunkFile) || is_link($tempDir . '.upload.lock') || is_link($tempDir . '.upload.json')) {
+                return ['error' => 'Invalid temporary upload path'];
+            }
             $tmpName   = $files['file']['tmp_name'] ?? null;
             $bindMetadata = $uploadOwner !== null || !empty($post['_fr_bind_resumable_metadata']);
             if ($bindMetadata) {
@@ -1246,6 +1267,9 @@ class UploadModel
 
             // All chunks present?
             for ($i = 1; $i <= $totalChunks; $i++) {
+                if (is_link($tempDir . $i)) {
+                    return ['error' => 'Invalid temporary upload path'];
+                }
                 if (!file_exists($tempDir . $i)) {
                     return ['status' => 'chunk uploaded'];
                 }
@@ -1265,7 +1289,7 @@ class UploadModel
             if ($relativeSubDir !== '') {
                 $targetDir = rtrim($baseUploadDir, '/\\') . DIRECTORY_SEPARATOR
                     . str_replace('/', DIRECTORY_SEPARATOR, $relativeSubDir) . DIRECTORY_SEPARATOR;
-                if (!self::ensureDir($targetDir, $createdDirs)) {
+                if (!self::ensureDir($targetDir, $createdDirs, $stagingRoot)) {
                     $cleanupChunk();
                     return ['error' => 'Failed to create upload subfolder'];
                 }
@@ -1434,12 +1458,13 @@ class UploadModel
                 return $authorizationError;
             }
 
-            $baseUploadDir = self::uploadRoot();
+            $uploadRoot = self::uploadRoot();
+            $baseUploadDir = $uploadRoot;
             if ($folderSan !== '') {
                 $baseUploadDir = rtrim($baseUploadDir, '/\\') . DIRECTORY_SEPARATOR
                     . str_replace('/', DIRECTORY_SEPARATOR, $folderSan) . DIRECTORY_SEPARATOR;
             }
-            if ($isLocal && !self::ensureDir($baseUploadDir, $createdDirs)) {
+            if ($isLocal && !self::ensureDir($baseUploadDir, $createdDirs, $uploadRoot)) {
                 return ['error' => 'Failed to create upload directory'];
             }
 
@@ -1501,8 +1526,8 @@ class UploadModel
                 }
 
                 if ($isLocal) {
-                    if (!self::ensureDir($uploadDir, $createdDirs)) {
-                        return ['error' => 'Failed to create subfolder: ' . $uploadDir];
+                    if (!self::ensureDir($uploadDir, $createdDirs, $uploadRoot)) {
+                        return ['error' => 'Invalid or unavailable upload folder'];
                     }
 
                     $targetPath = $uploadDir . $safeFileName;
@@ -1632,14 +1657,14 @@ class UploadModel
         }
     }
 
-    private static function ensureDir(string $path, array &$createdDirs): bool
+    private static function ensureDir(string $path, array &$createdDirs, string $root): bool
     {
         $path = rtrim($path, "/\\");
-        if ($path === '') {
+        if ($path === '' || !FS::isLinkFreePath($root, $path)) {
             return false;
         }
         if (is_dir($path)) {
-            return true;
+            return self::isPathWithinRoot($path, $root);
         }
 
         $stack = [];
@@ -1666,7 +1691,7 @@ class UploadModel
             }
         }
 
-        return is_dir($path);
+        return is_dir($path) && self::isPathWithinRoot($path, $root);
     }
 
     private static function cleanupCreatedDirs(array $createdDirs, string $root): void
@@ -1768,7 +1793,7 @@ class UploadModel
      */
     private static function rrmdir(string $dir): void
     {
-        if (!is_dir($dir)) {
+        if (is_link(rtrim($dir, '/\\')) || !is_dir($dir)) {
             return;
         }
         $iterator = new RecursiveIteratorIterator(
@@ -1776,10 +1801,10 @@ class UploadModel
             RecursiveIteratorIterator::CHILD_FIRST
         );
         foreach ($iterator as $file) {
-            if ($file->isDir()) {
-                rmdir($file->getRealPath());
+            if (!$file->isLink() && $file->isDir()) {
+                rmdir($file->getPathname());
             } else {
-                unlink($file->getRealPath());
+                unlink($file->getPathname());
             }
         }
         rmdir($dir);
@@ -1816,12 +1841,16 @@ class UploadModel
         if ($authorizationError !== null) {
             return $authorizationError;
         }
-        $baseDir = self::stagingRoot($isLocal);
+        $stagingRoot = self::stagingRoot($isLocal);
+        $baseDir = $stagingRoot;
         if ($targetFolder !== '') {
             $baseDir = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR
                 . str_replace('/', DIRECTORY_SEPARATOR, $targetFolder) . DIRECTORY_SEPARATOR;
         }
         $tempDir = rtrim($baseDir, '/\\') . DIRECTORY_SEPARATOR . $tempFolderName;
+        if (!FS::isLinkFreePath($stagingRoot, $tempDir)) {
+            return ['error' => 'Invalid temporary folder'];
+        }
         $hadDir = is_dir($tempDir);
         if ($hadDir) {
             if (!self::isPathWithinRoot($tempDir, $baseDir)) {
@@ -1933,6 +1962,9 @@ class UploadModel
             $existingSize = null;
 
             if ($storage->isLocal()) {
+                if (is_link($storagePath)) {
+                    return ['error' => 'Invalid upload path.', 'code' => 403];
+                }
                 if (is_file($storagePath)) {
                     $exists = true;
                     $size = @filesize($storagePath);

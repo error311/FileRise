@@ -805,7 +805,6 @@ class OnlyOfficeController
                     $curlErr = curl_error($ch);
                 }
                 $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                curl_close($ch);
                 if ($data === false || $httpCode >= 400) {
                     $this->ooLog('error', "curl get failed ($httpCode) url=$saveUrl err=" . ($curlErr ?: 'n/a'));
                     $data = null;

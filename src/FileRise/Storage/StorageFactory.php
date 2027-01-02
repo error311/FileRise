@@ -51,9 +51,10 @@ final class StorageFactory
             $root = SourceContext::uploadRootForId((string)$source['id']);
         }
 
+        $canLoadPro = defined('FR_PRO_BUNDLE_VERIFIED') && FR_PRO_BUNDLE_VERIFIED;
         $adapter = null;
         if ($type === 's3') {
-            if (!class_exists('ProS3Adapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProS3Adapter') && $canLoadPro) {
                 $autoload = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
                 if (is_file($autoload)) {
                     require_once $autoload;
@@ -68,7 +69,7 @@ final class StorageFactory
                 $adapter = ProS3Adapter::fromConfig($cfg, $root);
             }
         } elseif ($type === 'sftp') {
-            if (!class_exists('ProSftpAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProSftpAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProSftpAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -78,7 +79,7 @@ final class StorageFactory
                 $adapter = ProSftpAdapter::fromConfig($cfg, $root);
             }
         } elseif ($type === 'ftp') {
-            if (!class_exists('ProFtpAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProFtpAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProFtpAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -90,7 +91,7 @@ final class StorageFactory
         } elseif ($type === 'webdav') {
             if (class_exists(WebDavAdapter::class)) {
                 $adapter = WebDavAdapter::fromConfig($cfg, $root);
-            } elseif (!class_exists('ProWebDavAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            } elseif (!class_exists('ProWebDavAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProWebDavAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -100,7 +101,7 @@ final class StorageFactory
                 $adapter = ProWebDavAdapter::fromConfig($cfg, $root);
             }
         } elseif ($type === 'smb') {
-            if (!class_exists('ProSmbAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProSmbAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProSmbAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -110,7 +111,7 @@ final class StorageFactory
                 $adapter = ProSmbAdapter::fromConfig($cfg, $root);
             }
         } elseif ($type === 'gdrive') {
-            if (!class_exists('ProGDriveAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProGDriveAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProGDriveAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -120,7 +121,7 @@ final class StorageFactory
                 $adapter = ProGDriveAdapter::fromConfig($cfg, $root);
             }
         } elseif ($type === 'onedrive') {
-            if (!class_exists('ProOneDriveAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProOneDriveAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProOneDriveAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -130,7 +131,7 @@ final class StorageFactory
                 $adapter = ProOneDriveAdapter::fromConfig($cfg, $root);
             }
         } elseif ($type === 'dropbox') {
-            if (!class_exists('ProDropboxAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProDropboxAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProDropboxAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -169,9 +170,10 @@ final class StorageFactory
         }
         $type = strtolower((string)($source['type'] ?? 'local'));
 
+        $canLoadPro = defined('FR_PRO_BUNDLE_VERIFIED') && FR_PRO_BUNDLE_VERIFIED;
         $adapter = null;
         if ($type === 's3') {
-            if (!class_exists('ProS3Adapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProS3Adapter') && $canLoadPro) {
                 $autoload = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
                 if (is_file($autoload)) {
                     require_once $autoload;
@@ -187,7 +189,7 @@ final class StorageFactory
                 $adapter = ProS3Adapter::fromConfig($source['config'] ?? [], $root);
             }
         } elseif ($type === 'sftp') {
-            if (!class_exists('ProSftpAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProSftpAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProSftpAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -198,7 +200,7 @@ final class StorageFactory
                 $adapter = ProSftpAdapter::fromConfig($source['config'] ?? [], $root);
             }
         } elseif ($type === 'ftp') {
-            if (!class_exists('ProFtpAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProFtpAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProFtpAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -212,7 +214,7 @@ final class StorageFactory
             if (class_exists(WebDavAdapter::class)) {
                 $root = SourceContext::uploadRootForId((string)($source['id'] ?? ''));
                 $adapter = WebDavAdapter::fromConfig($source['config'] ?? [], $root);
-            } elseif (!class_exists('ProWebDavAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            } elseif (!class_exists('ProWebDavAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProWebDavAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -223,7 +225,7 @@ final class StorageFactory
                 $adapter = ProWebDavAdapter::fromConfig($source['config'] ?? [], $root);
             }
         } elseif ($type === 'smb') {
-            if (!class_exists('ProSmbAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProSmbAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProSmbAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -234,7 +236,7 @@ final class StorageFactory
                 $adapter = ProSmbAdapter::fromConfig($source['config'] ?? [], $root);
             }
         } elseif ($type === 'gdrive') {
-            if (!class_exists('ProGDriveAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProGDriveAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProGDriveAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -245,7 +247,7 @@ final class StorageFactory
                 $adapter = ProGDriveAdapter::fromConfig($source['config'] ?? [], $root);
             }
         } elseif ($type === 'onedrive') {
-            if (!class_exists('ProOneDriveAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProOneDriveAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProOneDriveAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;
@@ -256,7 +258,7 @@ final class StorageFactory
                 $adapter = ProOneDriveAdapter::fromConfig($source['config'] ?? [], $root);
             }
         } elseif ($type === 'dropbox') {
-            if (!class_exists('ProDropboxAdapter') && defined('FR_PRO_BUNDLE_DIR') && FR_PRO_BUNDLE_DIR) {
+            if (!class_exists('ProDropboxAdapter') && $canLoadPro) {
                 $adapterPath = rtrim((string)FR_PRO_BUNDLE_DIR, "/\\") . DIRECTORY_SEPARATOR . 'ProDropboxAdapter.php';
                 if (is_file($adapterPath)) {
                     require_once $adapterPath;

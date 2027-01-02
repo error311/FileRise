@@ -1318,59 +1318,39 @@ function migrateExpansionStateOnMove(sourceFolder, newPath, ensureOpenParents = 
 /* ----------------------
    Fetch children (lazy)
 ----------------------*/
+async function readChildPage(folder, limit = PAGE_LIMIT, cursor = '', sourceId = '') {
+  const qs = new URLSearchParams({ folder, limit: String(limit), probe: '0' });
+  if (cursor) qs.set('cursor', cursor);
+  if (sourceId) qs.set('sourceId', sourceId);
+  const res = await fetch(withBase('/api/folder/listChildren.php?' + qs), { credentials: 'include' });
+  const body = await safeJson(res);
+  if (!Array.isArray(body.items)) throw new Error('Invalid folder list');
+  const items = body.items
+    .map(normalizeItem)
+    .filter(Boolean)
+    .filter(it => {
+      const s = it.name.toLowerCase();
+      return s !== 'trash' && s !== 'profile_pics' && !s.startsWith('resumable_');
+    });
+  return { items, nextCursor: body.nextCursor ?? null };
+}
+
 async function fetchChildrenOnce(folder) {
   if (_childCache.has(folder)) return _childCache.get(folder);
-  const qs = new URLSearchParams({ folder });
-  qs.set('limit', String(PAGE_LIMIT));
-  qs.set('probe', '0');
-  const p = (async () => {
-    const res = await fetch(`/api/folder/listChildren.php?${qs.toString()}`, { method: 'GET', credentials: 'include' });  
-    const body = await safeJson(res);
-
-    const raw = Array.isArray(body.items) ? body.items : [];
-  const items = raw
-    .map(normalizeItem)
-    .filter(Boolean)
-    .filter(it => {
-      const s = it.name.toLowerCase();
-      return (
-        s !== 'trash' &&
-        s !== 'profile_pics' &&
-        !s.startsWith('resumable_')
-      );
-    });
-
-    const payload = { items, nextCursor: body.nextCursor ?? null };
-    // Replace the promise with the resolved payload for future callers
-    _childCache.set(folder, payload);
-    return payload;
-  })();
+  const p = readChildPage(folder);
   _childCache.set(folder, p);
-  return p;
+  try {
+    const page = await p;
+    if (_childCache.get(folder) === p) _childCache.set(folder, page);
+    return page;
+  } finally {
+    if (_childCache.get(folder) === p) _childCache.delete(folder);
+  }
 }
+
 async function loadMoreChildren(folder, ulEl, moreLi) {
   const cached = await _childCache.get(folder);
-  const cursor = cached?.nextCursor || null;
-
-  const qs = new URLSearchParams({ folder });
-  if (cursor) qs.set('cursor', cursor);
-  qs.set('limit', String(PAGE_LIMIT));
-  qs.set('probe', '0');
-
-  const res = await fetch(`/api/folder/listChildren.php?${qs.toString()}`, { method: 'GET', credentials: 'include' });
-  const body = await safeJson(res);
-
-  const raw = Array.isArray(body.items) ? body.items : [];
-  const newItems = raw
-    .map(normalizeItem)
-    .filter(Boolean)
-    .filter(it => {
-      const s = it.name.toLowerCase();
-      return s !== 'trash' && s !== 'profile_pics' &&
-      !s.startsWith('resumable_');
-    });
-
-  const nextCursor = body.nextCursor ?? null;
+  const { items: newItems, nextCursor } = await readChildPage(folder, PAGE_LIMIT, cached?.nextCursor);
 
   newItems.forEach(it => {
     const li = makeChildLi(folder, it);
@@ -1414,25 +1394,33 @@ async function ensureChildrenLoaded(folder, ulEl) {
     ulEl._renderedOnce = true;
   }
 
-  let moreLi = ulEl.querySelector('.load-more');
+  updateChildPagination(folder, ulEl, nextCursor);
+  primeChildToggles(ulEl);
+  const hasKidsNow = !!ulEl.querySelector(':scope > li.folder-item');
+  updateToggleForOption(folder, hasKidsNow);
+  peekHasFolders(folder).then(h => { try { updateToggleForOption(folder, !!h); } catch (e) {} });
+}
+
+function updateChildPagination(folder, ulEl, nextCursor) {
+  let moreLi = ulEl.querySelector(':scope > .load-more');
   if (nextCursor && !moreLi) {
     moreLi = document.createElement('li');
     moreLi.className = 'load-more';
-  
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-ghost';
     btn.textContent = t('load_more') || 'Load more';
     btn.setAttribute('aria-label', t('load_more') || 'Load more');
     if (ulEl.id) btn.setAttribute('aria-controls', ulEl.id);
-  
+
     btn.addEventListener('click', async (e) => {
       const b = e.currentTarget;
       const prevText = b.textContent;
       b.disabled = true;
       b.setAttribute('aria-busy', 'true');
       b.textContent = t('loading') || 'Loading…';
-  
+
       try {
         await loadMoreChildren(folder, ulEl, moreLi);
       } finally {
@@ -1445,19 +1433,73 @@ async function ensureChildrenLoaded(folder, ulEl) {
         }
       }
     });
-  
+
     moreLi.appendChild(btn);
-    ulEl.appendChild(moreLi);
-  
+    ulEl.insertBefore(moreLi, ulEl.querySelector(':scope > .recycle-bin-item'));
+
   } else if (!nextCursor && moreLi) {
     moreLi.remove();
   }
-  
+}
 
-  primeChildToggles(ulEl);
-  const hasKidsNow = !!ulEl.querySelector(':scope > li.folder-item');
-  updateToggleForOption(folder, hasKidsNow);
-  peekHasFolders(folder).then(h => { try { updateToggleForOption(folder, !!h); } catch (e) {} });
+// The file list detects membership changes, but only the tree endpoint knows
+// about locked ancestors, encryption and the position of the next page.
+export async function syncWatchedBranch(folder, sourceId, isCurrent, additions = 0) {
+  const ul = document.querySelector('#rootRow .folder-option')?.dataset.folder === folder
+    ? document.getElementById('rootChildren') : getULForFolder(folder);
+  if (!ul || !isCurrent() || sourceId !== getActiveSourceId()) return;
+  const cached = _childCache.get(folder);
+  if (cached?.then || ul.querySelector(':scope > .load-more button:disabled')) return;
+
+  // Never walk subsequent pages or truncate a manually expanded large branch.
+  const loaded = ul._renderedOnce
+    ? ul.querySelectorAll(':scope > li.folder-item:not(.recycle-bin-item)').length : 0;
+  if (loaded > 2000) return;
+  // Allow inserts ahead of the cursor without pushing expanded rows off the page.
+  const limit = Math.min(2000, Math.max(PAGE_LIMIT, loaded + Math.min(additions, PAGE_LIMIT)));
+  const page = await readChildPage(folder, limit, '', sourceId);
+  if (!ul.isConnected || !isCurrent() || sourceId !== getActiveSourceId() ||
+      _childCache.get(folder) !== cached || ul.querySelector(':scope > .load-more button:disabled')) return;
+
+  invalidateFolderCaches(folder);
+  clearPeekCache([folder]);
+  _childCache.set(folder, page);
+  if (ul._renderedOnce) {
+    const children = new Map(page.items.map(item => [
+      folder === 'root' ? item.name : folder + '/' + item.name, item
+    ]));
+    const existing = new Map();
+    for (const li of Array.from(ul.children)) {
+      if (!li.matches('li.folder-item:not(.recycle-bin-item)')) continue;
+      const opt = li.querySelector(':scope > .folder-row > .folder-option');
+      const path = opt?.dataset.folder;
+      const item = children.get(path);
+      if (item && opt.classList.contains('locked') === item.locked &&
+          opt.classList.contains('encrypted') === !!item.encrypted) {
+        existing.set(path, li);
+        continue;
+      }
+      const removed = Array.from(li.querySelectorAll('.folder-option'), el => el.dataset.folder);
+      removed.forEach(invalidateFolderCaches);
+      if (removed.length) clearPeekCache(removed);
+      li.remove();
+    }
+
+    // Keep unchanged nodes, including their expanded descendants and handlers.
+    let before = ul.firstElementChild;
+    for (const [path, item] of children) {
+      const li = existing.get(path) || makeChildLi(folder, item);
+      if (li !== before) ul.insertBefore(li, before);
+      if (!existing.has(path)) {
+        applyFolderColorToOption(path, window.folderColorMap?.[path] || '');
+        ensureFolderIcon(path);
+      }
+      before = li.nextElementSibling;
+    }
+    updateChildPagination(folder, ul, page.nextCursor);
+  }
+  updateToggleForOption(folder, !!page.items.length || !!page.nextCursor);
+  ensureFolderIcon(folder);
 }
 
 /* ----------------------

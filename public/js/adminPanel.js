@@ -8418,7 +8418,8 @@ ${t("shared_max_upload_size_bytes")}
           const hasUpdate = hasCurrent && hasLatest && norm(currentVersionRaw) !== norm(latestVersionRaw);
           const hasSavedLicense = !!(proLicense && String(proLicense).trim().startsWith('FRP1.'));
           const showRenewLinks = isPro || hasSavedLicense;
-          const showInstallOptions = isPro || hasSavedLicense;
+          const integrityFailed = proInfo.integrityFailed === true;
+          const showInstallOptions = isPro || hasSavedLicense || integrityFailed;
           const showUpdateBadge = hasUpdate && !updatesExpired;
           const autoUpdateAllowed = hasSavedLicense && !updatesExpired;
           const autoUpdateBlockedMessage = hasSavedLicense
@@ -8520,7 +8521,9 @@ ${t("shared_max_upload_size_bytes")}
 
         <!-- Subtitle + meta under the title -->
         <div style="font-size:12px; color:#777; margin-top:2px;">
-          ${isPro
+          ${integrityFailed
+              ? `<div class="alert alert-warning" role="alert">${escapeHTML(tf('pro_integrity_failed', 'Pro is inactive because its files could not be verified. Reinstall the original FileRise Pro 1.10.0 ZIP below. Keep your existing license and data.'))}</div>`
+              : isPro
               ? 'Pro features are currently enabled on this instance.'
               : 'You are running the free edition. Enter a license key to activate FileRise Pro.'}
         </div>
@@ -8529,7 +8532,7 @@ ${t("shared_max_upload_size_bytes")}
         ${instanceHtml}
       </div>
 
-      ${!isPro ? `
+      ${!isPro && !integrityFailed ? `
         <div style="margin-top:8px;">
           <a
             href="https://filerise.net/pro/"

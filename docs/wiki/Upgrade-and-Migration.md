@@ -20,18 +20,17 @@ and the [OOM](https://github.com/php/php-src/security/advisories/GHSA-w8hw-w9fx-
 and [stale-state](https://github.com/php/php-src/security/advisories/GHSA-6wmf-4rv5-p3rp)
 advisories.
 
-The Dockerfile uses Ubuntu 24.04 LTS and its PHP 8.3 packages. Keeping those
-versions and applying a verified Ubuntu security backport is the smallest update;
-an Ubuntu release upgrade is not required. PHP 8.3 receives upstream security
-support through [31 December 2027](https://www.php.net/supported-versions.php).
-Ubuntu has now published [USN-8948-1](https://ubuntu.com/security/notices/USN-8948-1),
-identifying **`8.3.6-0ubuntu0.24.04.13`** as fixing both CVEs on Ubuntu 24.04.
-A fresh ARM64 APT check on 21 October 2026 now offers `.13` for
-`libapache2-mod-php8.3`, `php8.3-cli`, and `php8.3-common` from
-`ports.ubuntu.com` (noble-security/noble-updates). Verify the actual package
-candidate before building and the installed revision afterward on both supported
-architectures. `.12` is not the revision identified by this notice. A PHP version
-banner showing only `8.3.6` cannot distinguish patched and unpatched Ubuntu builds.
+Starting with FileRise 3.54.0, the Docker image uses Ubuntu 26.04 LTS and PHP
+8.5. Keep the same data volumes, keys and user/group IDs when recreating the
+container. If you mount custom PHP INI files, change the container directory
+from `/etc/php/8.3/apache2/conf.d/` to `/etc/php/8.5/apache2/conf.d/`.
+The Docker host and manual installations do not need an OS upgrade for this change.
+
+[Ubuntu USN-8948-1](https://ubuntu.com/security/notices/USN-8948-1) lists
+`8.5.4-0ubuntu1.5` for Ubuntu 26.04 and `8.3.6-0ubuntu0.24.04.13` for Ubuntu
+24.04 as the package revisions fixing both CVEs. Check for those revisions
+or newer packages on the corresponding release. The PHP banner alone omits
+the Ubuntu revision.
 
 For image maintainers, after the vendor confirms both fixes:
 
@@ -43,14 +42,21 @@ For image maintainers, after the vendor confirms both fixes:
    Existing `cache-to` can export the fresh build. If cache reuse is restored
    afterward, explicitly refresh package layers again for future security updates;
    `pull: true` alone does not refresh APT when the base image is unchanged.
-2. Check the complete versions of `libapache2-mod-php8.3`, `php8.3-common`, and
-   `php8.3-cli` in the resulting image with `dpkg-query -W`; check both `amd64`
+2. Check the complete versions of `libapache2-mod-php8.5`, `php8.5-common`, and
+   `php8.5-cli` in the resulting image with `dpkg-query -W`; check both `amd64`
    and `arm64`. Verify the web runtime as well as CLI PHP, including any custom
    INI mounts. The published image digest identifies the artifact actually tested.
-3. Test a disposable install with representative copied data: login, normal and
+3. For images with archive support, run `dpkg-query -W 7zip 7zip-rar` on both
+   architectures. Compare the full package revisions with [Ubuntu security
+   notices](https://ubuntu.com/security/notices?package=7zip) and review the
+   [7-Zip release notes](https://www.7-zip.org/history.txt). A fresh build
+   installs the versions offered by the enabled Ubuntu repositories. Check
+   whether a required fix is available in the public repositories or only
+   through Ubuntu Pro. Test RAR5 and multipart archives after package changes.
+4. Test a disposable install with representative copied data: login, normal and
    resumable uploads, password-protected shares, WebDAV, and installed Pro features.
    Keep the previous image and a consistent data/config backup for rollback.
-4. Publish the verified image, then have users pull that tag and recreate the
+5. Publish the verified image, then have users pull that tag and recreate the
    container with the same data volumes, configuration, and `PERSISTENT_TOKENS_KEY`.
    Retain `metadata/persistent_tokens.key` when using the generated key. Do not
    delete volumes during the update.

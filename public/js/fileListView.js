@@ -43,6 +43,7 @@ import {
   loadFolderTree,
   resetFolderTreeCaches,
   syncFolderTreeSelection,
+  syncWatchedBranch,
   syncTreeAfterFolderMove
 } from './folderManager.js?v={{APP_QVER}}';
 import { openFolderShareModal } from './folderShareModal.js?v={{APP_QVER}}';
@@ -2496,6 +2497,7 @@ function setActivePane(pane, opts) {
   scheduleFolderIconRepair({ force: true, skipStats: true });
   scheduleInactivePaneFolderIconRepair();
 
+  if (current !== next) scheduleFolderCheck(250);
   if (!opts || !opts.skipStore) {
     try { localStorage.setItem('activePane', next); } catch (e) { /* ignore */ }
   }
@@ -6055,12 +6057,118 @@ export function formatFolderName(folder, sourceId = '') {
 window.toggleRowSelection = toggleRowSelection;
 window.updateRowHighlight = updateRowHighlight;
 
+// Only a successful, full-view local listing supplies a revision. Keep one
+// timer for the active pane, including when two panes show different sources.
+const folderWatches = new Map();
+let folderCheckTimer;
+let checkingFolder = false;
+let draggingFile = false;
+
+function scheduleFolderCheck(delay = 15000) {
+  clearTimeout(folderCheckTimer);
+  if (document.hidden || !folderWatches.has(normalizePaneKey(window.activePane))) return;
+  folderCheckTimer = setTimeout(checkOpenFolder, delay);
+}
+
+function canRefreshFolder(pane, watch) {
+  if (!watch || document.hidden || pane !== normalizePaneKey(window.activePane) ||
+      watch !== folderWatches.get(pane) || watch.folder !== window.currentFolder ||
+      watch.sourceId !== getPaneSourceId(pane) || inlineRenameState || draggingFile ||
+      window.currentSearchTerm || window.advancedSearchEnabled) return false;
+  const list = document.getElementById('fileList');
+  if (!list?.getClientRects().length || list.querySelector('.folder-checkbox:checked') ||
+      (window.viewMode === 'gallery' && list.querySelector('.file-checkbox:checked'))) return false;
+  if (document.activeElement?.matches('input:not([type="checkbox"]), textarea, [contenteditable="true"]') ||
+      document.querySelector('li.upload-progress-item, dialog[open], #fileContextMenu:not([hidden])')) return false;
+  return !window.__frIsModalOpen?.();
+}
+
+function refreshWatchedBranch(pane, watch, additions, allowRetry = true) {
+  const request = __fileListReqSeq[pane];
+  const isCurrent = () => request === __fileListReqSeq[pane] && canRefreshFolder(pane, watch);
+  syncWatchedBranch(watch.folder, watch.sourceId, isCurrent, additions).catch(err => {
+    if (allowRetry && ![401, 403].includes(err.status)) watch.retryBranch = additions;
+  });
+}
+
+async function checkOpenFolder() {
+  if (checkingFolder) return;
+  const pane = normalizePaneKey(window.activePane);
+  const watch = folderWatches.get(pane);
+  const request = __fileListReqSeq[pane];
+  if (!canRefreshFolder(pane, watch) || pendingFileListRequests[pane] === request) {
+    scheduleFolderCheck();
+    return;
+  }
+  const cooldown = watch.checkedAt + 1500 - Date.now();
+  if (cooldown > 0) {
+    scheduleFolderCheck(Math.min(cooldown, 1500));
+    return;
+  }
+
+  checkingFolder = true;
+  watch.checkedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const params = new URLSearchParams({ folder: watch.folder, watch: 'check' });
+    if (watch.sourceId) params.set('sourceId', watch.sourceId);
+    const response = await fetch(withBase('/api/file/getFileList.php?' + params), {
+      credentials: 'include', cache: 'no-store', signal: controller.signal
+    });
+    const data = response.ok ? await response.json() : null;
+    if (request !== __fileListReqSeq[pane] || !canRefreshFolder(pane, watch)) return;
+    if ([401, 403].includes(response.status) || (response.ok && !data?.revision)) {
+      folderWatches.delete(pane);
+    } else if (data?.revision && data.revision !== watch.revision) {
+      const previous = window.currentSubfolders;
+      await loadFileList(watch.folder, {
+        pane, background: true, watch, skipFallback: true,
+        cursor: getPaneFileListPaging(pane)?.cursor || ''
+      });
+      const next = folderWatches.get(pane);
+      if (!next || next === watch || next.folder !== watch.folder ||
+          next.sourceId !== watch.sourceId || __fileListReqSeq[pane] !== request + 1) return;
+
+      // With both folder displays off, only the sidebar has a child list.
+      let additions = 0;
+      if (window.showFoldersInList !== false || window.showInlineFolders !== false) {
+        const removed = new Set(previous.map(sf => sf.full));
+        for (const sf of window.currentSubfolders) {
+          if (!removed.delete(sf.full)) additions++;
+        }
+        if (!additions && !removed.size && watch.retryBranch == null) return;
+      }
+      refreshWatchedBranch(pane, next, additions);
+    } else if (data?.revision && watch.retryBranch != null) {
+      // Retry once on the next successful check, without reloading the file list.
+      const additions = watch.retryBranch;
+      delete watch.retryBranch;
+      refreshWatchedBranch(pane, watch, additions, false);
+    }
+  } catch {
+    // Leave the current view and revision intact on transient network errors.
+  } finally {
+    clearTimeout(timeout);
+    checkingFolder = false;
+    scheduleFolderCheck();
+  }
+}
+
+window.addEventListener('focus', () => scheduleFolderCheck(250));
+document.addEventListener('visibilitychange', () => scheduleFolderCheck(250));
+document.addEventListener('dragstart', () => { draggingFile = true; }, true);
+document.addEventListener('dragend', () => { draggingFile = false; }, true);
+
 export async function loadFileList(folderParam, options = {}) {
   const pane = normalizePaneKey(options.pane || window.activePane);
+  if (!options.watch) folderWatches.delete(pane);
   const reqId = ++__fileListReqSeq[pane]; // bind before the first asynchronous wait
   pendingFileListRequests[pane] = reqId;
-  clearInlineRenameState({ restore: false });
-  await initOnlyOfficeCaps();
+  if (!options.watch) {
+    clearInlineRenameState({ restore: false });
+    await initOnlyOfficeCaps();
+  }
   if (reqId !== __fileListReqSeq[pane]) return [];
   hideHoverPreview();
   const folderOnly =
@@ -6129,15 +6237,17 @@ export async function loadFileList(folderParam, options = {}) {
 
   const fileListContainer = document.getElementById("fileList");
   const backgroundRefresh = options.background === true && !folderChangedByExplicitLoad && isActivePane &&
-    !!fileListContainer?.querySelector('table');
+    (!!options.watch || !!fileListContainer?.querySelector('table'));
   let refreshScroll = 0;
   if (fileListContainer) {
     fileListContainer.classList.remove("file-list-secondary-empty");
   }
   const actionsContainer = document.getElementById("fileListActions");
-  window.selectedFolderCaps = null;
-  savePaneState(pane, { selectedFolderCaps: null });
-  refreshCurrentFolderCaps(folder, paneSourceId, pane);
+  if (!options.watch) {
+    window.selectedFolderCaps = null;
+    savePaneState(pane, { selectedFolderCaps: null });
+    refreshCurrentFolderCaps(folder, paneSourceId, pane);
+  }
   if (!useServerPaging) {
     setPaneFileListPaging(pane, null);
   }
@@ -6147,7 +6257,7 @@ export async function loadFileList(folderParam, options = {}) {
   fileListContainer.setAttribute('aria-busy', 'true');
   if (!backgroundRefresh) fileListContainer.innerHTML = "<div class='loader'>Loading files...</div>";
   const slowToastTimer = setTimeout(() => {
-    if (reqId === __fileListReqSeq[pane]) {
+    if (!options.watch && reqId === __fileListReqSeq[pane]) {
       const now = Date.now();
       if ((now - _lastSlowLoadToastAt) >= SLOW_LOAD_TOAST_COOLDOWN_MS) {
         _lastSlowLoadToastAt = now;
@@ -6162,6 +6272,7 @@ export async function loadFileList(folderParam, options = {}) {
     const buildFileListUrl = (targetFolder, recursiveValue, cursorValue = null, forceNoPaging = false) => {
       const params = new URLSearchParams();
       params.set('folder', targetFolder);
+      params.set('watch', 'start');
       params.set('recursive', String(recursiveValue));
       if (paneSourceId) {
         params.set('sourceId', paneSourceId);
@@ -6194,18 +6305,21 @@ export async function loadFileList(folderParam, options = {}) {
           requestedCursor
         })
       : null;
+    // The optional folder request may be abandoned if the file load fails or becomes stale.
+    const fetchFolders = () => fetch(
+      withBase(`/api/folder/getFolderList.php?folder=${encodeURIComponent(folder)}&counts=0${sourceParam}`),
+      { credentials: 'include' }
+    ).catch(() => null);
     const filesPromise = fetch(buildFileListUrl(folder, recursiveParam, startCursor), { credentials: 'include' });
-    let foldersPromise = null;
-    if (!isFtp && shouldFetchFolders) {
-      foldersPromise = fetch(
-        withBase(`/api/folder/getFolderList.php?folder=${encodeURIComponent(folder)}&counts=0${sourceParam}`),
-        { credentials: 'include' }
-      );
-    }
+    let foldersPromise = !isFtp && shouldFetchFolders ? fetchFolders() : null;
 
     // ----- FILES FIRST -----
     let filesRes = await filesPromise;
     if (reqId !== __fileListReqSeq[pane]) return [];
+    if (options.watch && !filesRes.ok) {
+      if ([401, 403].includes(filesRes.status)) folderWatches.delete(pane);
+      return [];
+    }
 
     // If the first attempt is forbidden (common for folder-only users or wrong folder),
     // retry smartly:
@@ -6239,10 +6353,7 @@ export async function loadFileList(folderParam, options = {}) {
           refreshCurrentFolderCaps(folder, paneSourceId, pane);
           // refresh folders promise for the new folder context
           if (!isFtp && shouldFetchFolders) {
-            foldersPromise = fetch(
-              withBase(`/api/folder/getFolderList.php?folder=${encodeURIComponent(folder)}&counts=0${sourceParam}`),
-              { credentials: 'include' }
-            );
+            foldersPromise = fetchFolders();
           }
         }
       } catch (e) { /* ignore; will fall back to the normal 403 handling */ }
@@ -6287,6 +6398,7 @@ export async function loadFileList(folderParam, options = {}) {
     }
 
     const data = await safeJson(filesRes);
+    if (reqId !== __fileListReqSeq[pane] || (options.watch && !canRefreshFolder(pane, options.watch))) return [];
     if (data.error) {
       throw new Error(typeof data.error === 'string' ? data.error : 'Server returned an error.');
     }
@@ -6450,6 +6562,12 @@ export async function loadFileList(folderParam, options = {}) {
     if (backgroundRefresh) {
       fileListContainer.scrollTop = refreshScroll;
     }
+    if (data.revision && isActivePane) {
+      folderWatches.set(pane, { folder, sourceId: paneSourceId, revision: data.revision, checkedAt: Date.now() });
+      scheduleFolderCheck();
+    } else {
+      folderWatches.delete(pane);
+    }
     updateFileActionButtons();
     fileListContainer.style.visibility = "visible";
 
@@ -6459,18 +6577,11 @@ export async function loadFileList(folderParam, options = {}) {
     // ----- FOLDERS NEXT (populate strip when ready; doesn't block rows) -----
     try {
       if (!foldersPromise && isFtp && shouldFetchFolders) {
-        foldersPromise = new Promise(resolve => {
-          setTimeout(() => {
-            resolve(fetch(
-              withBase(`/api/folder/getFolderList.php?folder=${encodeURIComponent(folder)}&counts=0${sourceParam}`),
-              { credentials: 'include' }
-            ));
-          }, 600);
-        });
+        foldersPromise = new Promise(resolve => setTimeout(() => resolve(fetchFolders()), 600));
       }
 
-      if (foldersPromise) {
-        const foldersRes = await foldersPromise;
+      const foldersRes = foldersPromise && await foldersPromise;
+      if (foldersRes) {
         // If folders API forbids, just skip the strip; keep file rows rendered
         if (foldersRes.status === 403) {
           const strip = document.getElementById("folderStripContainer");
@@ -6478,26 +6589,23 @@ export async function loadFileList(folderParam, options = {}) {
           return data.files;
         }
 
-        const folderRaw = await safeJson(foldersRes).catch(() => []); // don't block file render on strip issues
+        const folderRaw = await safeJson(foldersRes);
         if (reqId !== __fileListReqSeq[pane]) return data.files;
+        if (!Array.isArray(folderRaw)) throw new Error('Invalid folder list');
 
         // --- build ONLY the *direct* children of current folder ---
-        let subfolders = [];
         const hidden = new Set(["profile_pics", "trash"]);
         if (folder === "root") {
           hidden.add("root");
         }
-        if (Array.isArray(folderRaw)) {
-          const allPaths = folderRaw.map(item => item.folder ?? item);
-          const depth = folder === "root" ? 1 : folder.split("/").length + 1;
-          subfolders = allPaths
-            .filter(p => {
-              if (folder === "root") return p.indexOf("/") === -1;
-              if (!p.startsWith(folder + "/")) return false;
-              return p.split("/").length === depth;
-            })
-            .map(p => ({ name: p.split("/").pop(), full: p }));
-        }
+        const depth = folder === "root" ? 1 : folder.split("/").length + 1;
+        let subfolders = folderRaw.map(item => item.folder ?? item)
+          .filter(p => {
+            if (folder === "root") return p.indexOf("/") === -1;
+            if (!p.startsWith(folder + "/")) return false;
+            return p.split("/").length === depth;
+          })
+          .map(p => ({ name: p.split("/").pop(), full: p }));
 
         subfolders = subfolders.filter(sf => {
           const lower = (sf.name || "").toLowerCase();
@@ -6526,7 +6634,8 @@ export async function loadFileList(folderParam, options = {}) {
         renderFolderStripPaged(strip, subfolders, paneSourceId);
 
         // Re-render table view once folders are known so they appear inline above files
-        if (window.viewMode === "table" && window.showInlineFolders !== false && reqId === __fileListReqSeq[pane]) {
+        if (window.viewMode === "table" && window.showInlineFolders !== false &&
+            reqId === __fileListReqSeq[pane] && !inlineRenameState) {
           await renderFileTable(folder, fileListContainer, undefined, { preserveSelection: true });
         }
       }
@@ -6544,7 +6653,7 @@ export async function loadFileList(folderParam, options = {}) {
     return data.files;
 
   } catch (err) {
-    if (reqId !== __fileListReqSeq[pane]) return [];
+    if (options.watch || reqId !== __fileListReqSeq[pane]) return [];
     const errMsg = String(err?.message || '').toLowerCase();
     const missingFolder = /directory not found|folder does not exist|does not exist|not found/.test(errMsg);
     if (missingFolder && !skipFallback) {
